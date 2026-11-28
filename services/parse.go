@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"9itchi-resume-api/core"
@@ -15,8 +16,15 @@ import (
 	"go.uber.org/zap"
 )
 
-// parseTimeout bounds the background reading of one uploaded CV.
-const parseTimeout = 2 * time.Minute
+// parseTimeout bounds the background reading of one uploaded CV, retry included.
+const parseTimeout = 4 * time.Minute
+
+// parseRetryWait is the pause before the one retry of a parse that failed because ai-api was busy
+// (rate-limited providers, 5xx, network). A var so tests skip the wait.
+var parseRetryWait = 20 * time.Second
+
+// parseRetryMin is the time a retry needs left before parseTimeout (one failed parse took ~75 s in production).
+const parseRetryMin = 90 * time.Second
 
 // readUpload extracts the text of an uploaded CV, asks ai-api to structure it and stores the result,
 // unless the user edited the CV meanwhile (ApplyParsed only writes while the status is still pending).
@@ -34,15 +42,30 @@ func (s *resumeService) readUpload(resumeID, format string, data []byte) {
 	var parsed *core.ParsedResume
 	var err error
 	var text string
-	if format == "jpeg" || format == "png" {
-		// A photo of a CV has no text layer: ai-api reads the picture itself.
-		parsed, err = s.parser.ParseImage(ctx, "image/"+format, data)
-	} else {
+	image := format == "jpeg" || format == "png"
+	if !image {
 		if text, err = core.ExtractText(format, data); err != nil {
 			fail("extract", err)
 			return
 		}
-		parsed, err = s.parser.Parse(ctx, text)
+	}
+	parse := func() (*core.ParsedResume, error) {
+		if image {
+			// A photo of a CV has no text layer: ai-api reads the picture itself.
+			return s.parser.ParseImage(ctx, "image/"+format, data)
+		}
+		return s.parser.Parse(ctx, text)
+	}
+	parsed, err = parse()
+	if errors.Is(err, core.ErrPeerUnavailable) {
+		if deadline, _ := ctx.Deadline(); time.Until(deadline) > parseRetryWait+parseRetryMin {
+			utils.Logger.Info("cv reading: ai busy, retrying", zap.String("resume_id", resumeID), zap.Error(err))
+			select {
+			case <-time.After(parseRetryWait):
+				parsed, err = parse()
+			case <-ctx.Done():
+			}
+		}
 	}
 	if err != nil {
 		fail("parse", err)
