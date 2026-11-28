@@ -51,6 +51,9 @@ const (
 	// QuotaCVEdit set to 0 makes every CV read-only: it is imported and read, not edited in 9itchi (no
 	// subscription, decided 25 Nov. 2026).
 	QuotaCVEdit = "cv_edit"
+	// QuotaAppResumes set to 0 closes the CV section of the app (every user route, 402); the admin opens it per
+	// plan or per student.
+	QuotaAppResumes = "app_resumes"
 )
 
 // RewriteInput is one line (or the summary) of a CV to rewrite, for an offer when JobTitle is set.

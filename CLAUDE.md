@@ -12,7 +12,7 @@ CVs: upload + background parse, editor content, versions/history, templates, pho
 - Check: `gofmt -l .; go build ./... && go vet ./... && go test ./...`; `go test -tags integration -count=1 ./repositories/...`; `golangci-lint run`.
 
 ## Routes
-- User: `POST /resumes/upload`; `GET|POST /resumes`; `GET|PUT|DELETE /resumes/:id`; `GET|POST /resumes/:id/versions`, `GET /resumes/:id/versions/:versionId`, `POST .../:versionId/restore`; `POST /resumes/:id/rewrite|duplicate|export|ats-check`; `PUT /resumes/:id/editable`; `GET|PUT|DELETE /resumes/:id/photo`; `GET /resumes/:id/files`, `GET|DELETE /resumes/:id/files/:fileId`; `GET /me/downloads`; `GET /templates`, `/templates/:id`.
+- User: `POST /resumes/upload`; `GET|POST /resumes`; `GET|PUT|DELETE /resumes/:id`; `GET|POST /resumes/:id/versions`, `GET /resumes/:id/versions/:versionId`, `POST .../:versionId/restore`; `POST /resumes/:id/rewrite|duplicate|export|ats-check`; `PUT /resumes/:id/editable`; `GET|PUT|DELETE /resumes/:id/photo`; `GET /resumes/:id/files`, `GET|DELETE /resumes/:id/files/:fileId`; `GET /me/downloads`; `GET /templates`, `/templates/:id`. All behind `RequireAccess(app_resumes)` (`router/access.go`).
 - Admin: `GET|POST /admin/templates`, `PUT /admin/templates/:id`; `GET /admin/users/:id/cv|downloads|usage` (`usage` = limit + used for CVs, downloads, AI rewrites; `UsageService`).
 - Internal: `GET /internal/resumes/:id/pdf|original`, `POST /internal/letters/pdf` (email-api), `POST /internal/tips/send` (schedule-api), `DELETE /internal/users/:id`.
 
@@ -24,6 +24,7 @@ CVs: upload + background parse, editor content, versions/history, templates, pho
 - Env: `RABBITMQ_URL`, `AI_API_URL`, `ACCOUNT_API_URL`, `PAYMENTS_API_URL`; `UNLIMITED_DOWNLOADS=true` (read via `os.Getenv` in `services/quota.go`, test envs only).
 
 ## Domain rules
+- App section: every user route answers 402 when the plan's `app_resumes` = 0 (missing or any other value = open; admin role bypasses; quotas cached 30 s per user in memory; payments-api down = open, logged). Admin opens it per plan or per student in payments-api. Internal routes (email-api's application PDFs) stay open.
 - 402 from payments quotas: new CV beyond `resumes` (versions never limited); export when `cv_downloads` used up (DOCX subscribers only); rewrite beyond `ai_rewrites_per_month` (UTC month); any edit when `cv_edit` = 0.
 - Read-only CVs (`services/locked.go`): `cv_edit` = 0 locks all; over the plan's CV limit only the chosen (`PUT /editable`) or latest-modified stays editable. Nothing deleted. payments-api down = nothing locked.
 - Exports without a plan carry the 9itchi stamp; filename `prenom_nom`. PDF attached to applications is generated on demand, unstamped, not counted. Internal pdf/original filename = CV title (`cvStem`: cleaned title, else `prenom_nom`, else `CV`; original keeps its extension), `filename*=UTF-8''` + ASCII `filename` fallback.

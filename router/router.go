@@ -1,6 +1,7 @@
 package router
 
 import (
+	"9itchi-resume-api/core"
 	"9itchi-resume-api/handlers"
 	"9itchi-resume-api/services"
 
@@ -24,7 +25,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 
 	// user endpoints
 	userGroup := r.Group("/")
-	userGroup.Use(AuthMiddleware())
+	userGroup.Use(AuthMiddleware(), RequireAccess(quotaSource(services), core.QuotaAppResumes))
 	{
 		userGroup.POST("/resumes/upload", handlers.UploadResume(services.Resume))
 		userGroup.POST("/resumes", handlers.CreateResume(services.Resume))
@@ -77,4 +78,12 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 
 	// Fallback
 	r.NoRoute(handlers.NoRoute)
+}
+
+// quotaSource is the payments-api client, or nil when none is wired (no section closed).
+func quotaSource(s *services.Services) core.QuotaSource {
+	if s == nil || s.Clients == nil || s.Clients.Payments == nil {
+		return nil
+	}
+	return s.Clients.Payments
 }
