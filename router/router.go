@@ -23,11 +23,14 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 	r.GET("/", handlers.GetHealth)
 	r.GET("/health", handlers.GetHealth)
 
-	// user endpoints
+	// Import stays open with app_resumes at 0: the "resumes" quota alone limits it, so a Free student can
+	// import one CV and see it, read-only.
+	r.POST("/resumes/upload", AuthMiddleware(), handlers.UploadResume(services.Resume))
+
+	// user endpoints; app_resumes at 0 closes the actions only (every GET is a read and stays open)
 	userGroup := r.Group("/")
-	userGroup.Use(AuthMiddleware(), RequireAccess(quotaSource(services), core.QuotaAppResumes))
+	userGroup.Use(AuthMiddleware(), RequireAccessForActions(quotaSource(services), core.QuotaAppResumes))
 	{
-		userGroup.POST("/resumes/upload", handlers.UploadResume(services.Resume))
 		userGroup.POST("/resumes", handlers.CreateResume(services.Resume))
 		userGroup.GET("/resumes", handlers.ListResumes(services.Resume))
 		userGroup.GET("/resumes/:id", handlers.GetResume(services.Resume))

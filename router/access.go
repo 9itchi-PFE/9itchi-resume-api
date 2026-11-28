@@ -71,6 +71,22 @@ func RequireAccess(source core.QuotaSource, keys ...string) gin.HandlerFunc {
 	return requireAccess(newAccessCache(source), keys...)
 }
 
+// RequireAccessForActions is RequireAccess on actions only: GET and HEAD (reads of the student's own CVs, versions,
+// files, photo, downloads and the templates) always pass, so that a closed section is still shown.
+func RequireAccessForActions(source core.QuotaSource, keys ...string) gin.HandlerFunc {
+	return forActions(RequireAccess(source, keys...))
+}
+
+func forActions(guard gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
+			c.Next()
+			return
+		}
+		guard(c)
+	}
+}
+
 func requireAccess(cache *accessCache, keys ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.GetString("role") == "admin" || cache == nil || cache.source == nil {
