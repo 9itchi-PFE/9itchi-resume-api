@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -25,16 +26,28 @@ type fakeParser struct {
 	text      string
 	mediaType string
 	image     []byte
+	errs      []error // returned first, one per call, before out/err
+	calls     int
+}
+
+func (p *fakeParser) next() (*core.ParsedResume, error) {
+	p.calls++
+	if len(p.errs) > 0 {
+		err := p.errs[0]
+		p.errs = p.errs[1:]
+		return nil, err
+	}
+	return p.out, p.err
 }
 
 func (p *fakeParser) ParseImage(_ context.Context, mediaType string, data []byte) (*core.ParsedResume, error) {
 	p.mediaType, p.image = mediaType, data
-	return p.out, p.err
+	return p.next()
 }
 
 func (p *fakeParser) Parse(_ context.Context, text string) (*core.ParsedResume, error) {
 	p.text = text
-	return p.out, p.err
+	return p.next()
 }
 
 type fakeQuotas struct {
@@ -348,4 +361,37 @@ func TestExportRecordsTheDownload(t *testing.T) {
 	f.files.RecordDownloadFn = func(context.Context, string, string, string) error { return errors.New("db down") }
 	_, apiErr = f.svc.ExportResume(context.Background(), uid, rid, api.ExportResumeRequest{Format: "pdf"})
 	require.NotNil(t, apiErr, "no download without its record")
+}
+
+func TestUploadRetriesOnceWhenAIBusy(t *testing.T) {
+	defer func(w time.Duration) { parseRetryWait = w }(parseRetryWait)
+	parseRetryWait = 0
+	busy := fmt.Errorf("%w: ai parse status 502", core.ErrPeerUnavailable)
+	data := cvDocx(t, "Ines Mansour, Go")
+	tests := []struct {
+		name      string
+		errs      []error
+		err       error
+		wantCalls int
+		want      []string
+	}{
+		{"busy then read", []error{busy}, nil, 2, []string{db.ParsePending}},
+		{"busy twice", []error{busy, busy}, nil, 2, []string{db.ParsePending, db.ParseFailed}},
+		{"bad answer is not retried", nil, errors.New("ai parse: status 422"), 1, []string{db.ParsePending, db.ParseFailed}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parser := &fakeParser{out: &core.ParsedResume{Language: "fr", Content: api.ResumeContent{Contact: api.Contact{Name: "Ines"}}}, errs: tt.errs, err: tt.err}
+			f, _ := newSprint2Fixture(WithParser(parser))
+			var statuses []string
+			f.resumes.SetParseStatusFn = func(_ context.Context, _, st string) error { statuses = append(statuses, st); return nil }
+			applied := false
+			f.resumes.ApplyParsedFn = func(context.Context, string, []byte, string, []byte) (bool, error) { applied = true; return true, nil }
+			_, apiErr := f.svc.UploadResume(context.Background(), uid, "cv.docx", int64(len(data)), bytes.NewReader(data))
+			require.Nil(t, apiErr)
+			assert.Equal(t, tt.wantCalls, parser.calls)
+			assert.Equal(t, tt.want, statuses)
+			assert.Equal(t, len(tt.want) == 1, applied)
+		})
+	}
 }

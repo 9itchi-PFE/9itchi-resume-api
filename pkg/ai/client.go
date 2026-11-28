@@ -60,6 +60,10 @@ func (c *Client) parse(ctx context.Context, payload map[string]any) (*core.Parse
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			// Busy or failing providers: worth another try later (readUpload retries once).
+			return nil, fmt.Errorf("%w: ai parse status %d", core.ErrPeerUnavailable, resp.StatusCode)
+		}
 		return nil, fmt.Errorf("ai parse: status %d", resp.StatusCode)
 	}
 	var out struct {

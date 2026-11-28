@@ -3,6 +3,8 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -53,12 +55,16 @@ func TestParseImage(t *testing.T) {
 }
 
 func TestParseErrorStatus(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer srv.Close()
-	_, err := New(srv.URL, "k").Parse(context.Background(), "x")
-	assert.EqualError(t, err, "ai parse: status 503")
+	for code, busy := range map[int]bool{http.StatusServiceUnavailable: true, http.StatusBadGateway: true, http.StatusTooManyRequests: true, http.StatusUnprocessableEntity: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(code)
+		}))
+		_, err := New(srv.URL, "k").Parse(context.Background(), "x")
+		srv.Close()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), fmt.Sprintf("status %d", code))
+		assert.Equal(t, busy, errors.Is(err, core.ErrPeerUnavailable), code)
+	}
 }
 
 func TestRewriteWarnings(t *testing.T) {
