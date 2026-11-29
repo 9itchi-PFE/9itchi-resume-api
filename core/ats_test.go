@@ -153,10 +153,11 @@ func TestStartsWithPastVerb(t *testing.T) {
 }
 
 func TestNumberStyle(t *testing.T) {
-	for _, s := range []string{"Encadré 4 stagiaires", "Testé quinze anomalies", "Fixed twelve bugs"} {
+	for _, s := range []string{"Encadré 4 stagiaires", "Testé quinze anomalies", "Fixed twelve bugs", "reaching ninety-nine percent", "Led 3 developers in 2 sec"} {
 		assert.True(t, badNumberStyle(s), s)
 	}
-	for _, s := range []string{"Encadré quatre stagiaires", "Corrigé 15 anomalies", "Réduit de 3 % le temps", "Migré vers Java 17", "Livré la v2"} {
+	for _, s := range []string{"Encadré quatre stagiaires", "Corrigé 15 anomalies", "Réduit de 3 % le temps", "Migré vers Java 17", "Livré la v2",
+		"Reduced UPP plugin latency from 2 sec to under 100 ms", "Stage de 6 mois", "5 years of Go"} {
 		assert.False(t, badNumberStyle(s), s)
 	}
 }
@@ -203,6 +204,15 @@ func TestEveryOffendingLineIsListed(t *testing.T) {
 	assert.Equal(t, "experience[0].description[3]", r.Findings[1].Where)
 
 	assert.Empty(t, findRule(out, "contact_details").Findings, "rules that do not look at lines list nothing")
+
+	// Half the lines need a figure: with 1 of 5, 2 more are needed and the 4 without are listed.
+	c = goodCV()
+	c.Experience[0].Description = []string{"Conçu une API.", "Conçu un site.", "Conçu un outil.", "Conçu un module.", "Réduit de 30 % les arrêts."}
+	c.Experience, c.Projects = c.Experience[:1], nil
+	q := findRule(CheckATS(ATSInput{Content: c, Language: "fr", ExportFilename: "ines_mansour.pdf"}), "quantified_results")
+	require.Equal(t, RuleFix, q.Status)
+	assert.Len(t, q.Findings, 4)
+	assert.Equal(t, 2, q.Need)
 	assert.Empty(t, findRule(out, "action_verbs").Findings, "a rule that passes lists nothing")
 }
 

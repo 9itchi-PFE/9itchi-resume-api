@@ -151,7 +151,12 @@ func CheckATS(in ATSInput) api.ATSCheckResponse {
 
 	// Experience bullets
 	okOrAll("action_verbs", allBullets(c, func(b string) bool { return !startsWithPastVerb(b) }))
-	okOrAll("quantified_results", quantified(c))
+	without, need := quantified(c)
+	okOrAll("quantified_results", without)
+	if r := results["quantified_results"]; r.Status == RuleFix && need < len(without) {
+		r.Need = need
+		results["quantified_results"] = r
+	}
 	okOrAll("short_bullets", allBullets(c, func(b string) bool { return len([]rune(b)) > MaxBulletRunes }))
 	firstPersonLines := allBullets(c, hasFirstPerson)
 	if hasFirstPerson(sum) {
@@ -268,9 +273,9 @@ var (
 	personalDetails = regexp.MustCompile(`(?i)\b(\d{2}\s*ans\b|years?\s+old|n[ée]e?\s+le\b|date\s+de\s+naissance|date\s+of\s+birth|nationalit[ée]|nationality|mari[ée]e?\b|c[ée]libataire|married\b|single\b|divorc)`)
 	firstPerson     = regexp.MustCompile(`(?i)(^|[^\pL])(je|j'|j’|moi|mon|ma|mes|i|my|me)([^\pL]|$)`)
 	digitRe         = regexp.MustCompile(`\d`)
-	// a lone digit 1-9 used as a count ("4 développeurs"), not a version, date, percentage or unit
-	smallDigit = regexp.MustCompile(`(^|[\s(])([1-9])\s+\pL{3,}`)
-	bigWords   = regexp.MustCompile(`(?i)\b(dix|onze|douze|treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|cent|mille|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|hundred|thousand)\b`)
+	// a lone digit 1-9 followed by a word ("4 développeurs"); a unit after it ("2 sec") is a measure, not a count
+	smallDigit = regexp.MustCompile(`(^|[\s(])[1-9]\s+(\pL{3,})`)
+	bigWords   = regexp.MustCompile(`(?i)\b(dix|onze|douze|treize|quatorze|quinze|seize|vingt|trente|quarante|cinquante|soixante|septante|nonante|cent|mille|million|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)s?\b`)
 	ratingRe   = regexp.MustCompile(`[★☆●○◉◯■□]|\d+\s*/\s*(5|10)\b|\d+\s*%`)
 	yearRe     = regexp.MustCompile(`(19|20)\d{2}`)
 )
@@ -286,10 +291,30 @@ func allMatches(c api.ResumeContent, re *regexp.Regexp) []api.ATSFinding {
 
 func hasFirstPerson(s string) bool { return firstPerson.MatchString(s) }
 
-func badNumberStyle(s string) bool { return smallDigit.MatchString(s) || bigWords.MatchString(s) }
+// units are words after a small figure that make it a measure ("2 sec", "3 ans", "5 years"), kept in digits.
+var units = map[string]bool{
+	"sec": true, "secs": true, "second": true, "seconds": true, "seconde": true, "secondes": true, "min": true, "mins": true,
+	"minute": true, "minutes": true, "hour": true, "hours": true, "heure": true, "heures": true, "day": true, "days": true,
+	"jour": true, "jours": true, "week": true, "weeks": true, "semaine": true, "semaines": true, "month": true, "months": true,
+	"mois": true, "year": true, "years": true, "ans": true, "année": true, "années": true, "times": true, "fois": true,
+	"percent": true, "pourcent": true, "points": true, "point": true, "stars": true, "étoiles": true,
+}
 
-// quantified fails when fewer than half of the bullets contain a figure, listing every line without one.
-func quantified(c api.ResumeContent) []api.ATSFinding {
+func badNumberStyle(s string) bool {
+	if bigWords.MatchString(s) {
+		return true
+	}
+	for _, m := range smallDigit.FindAllStringSubmatch(s, -1) {
+		if !units[strings.ToLower(m[2])] {
+			return true
+		}
+	}
+	return false
+}
+
+// quantified fails when fewer than half of the bullets contain a figure, listing every line without one and how
+// many of them need a figure for the rule to pass.
+func quantified(c api.ResumeContent) ([]api.ATSFinding, int) {
 	total, with := 0, 0
 	var without []api.ATSFinding
 	bullets(c, func(path, text string) bool {
@@ -302,12 +327,12 @@ func quantified(c api.ResumeContent) []api.ATSFinding {
 		return false
 	})
 	if total == 0 {
-		return []api.ATSFinding{{Where: "experience"}}
+		return []api.ATSFinding{{Where: "experience"}}, 1
 	}
 	if with*2 >= total {
-		return nil
+		return nil, 0
 	}
-	return without
+	return without, (total+1)/2 - with
 }
 
 // irregular English past forms and French participles that do not end in é/i/u/t/s.
