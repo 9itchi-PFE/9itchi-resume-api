@@ -229,6 +229,9 @@ type ATSRuleResult struct {
 	Status string `json:"status"`
 	ATSFinding
 	Findings []ATSFinding `json:"findings,omitempty"`
+	// Need is how many of the Findings must be fixed for the rule to pass, when fewer than all (quantified_results:
+	// half the lines need a figure).
+	Need int `json:"need,omitempty"`
 }
 
 // ATSCheckResponse is the result of the 24 rules (screen 4.2).
@@ -305,8 +308,10 @@ type RewriteRequest struct {
 	Text     string `json:"text" binding:"required,max=2000"`
 	Language string `json:"language" binding:"omitempty,oneof=fr en ar"`
 	JobTitle string `json:"job_title" binding:"max=200"`
-	// Goal "quantify" (CV check rule quantified_results): each suggestion shows a figure or a [NOMBRE] / [NUMBER] mark.
-	Goal string `json:"goal" binding:"omitempty,oneof=quantify"`
+	// Goal is the CV check rule the line breaks: "quantify" (quantified_results: each suggestion shows a figure or a
+	// [NOMBRE] / [NUMBER] mark), "shorten" (short_bullets), "numbers" (number_style), "verb" (action_verbs),
+	// "person" (no_first_person). Passed to ai-api as is.
+	Goal string `json:"goal" binding:"omitempty,oneof=quantify shorten numbers verb person"`
 }
 
 // RewriteResponse is what the AI proposes, with what is left of the plan's rewrites this month (Limit nil: no limit).
