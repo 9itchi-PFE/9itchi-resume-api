@@ -293,6 +293,28 @@ func TestDownloadQuotaAndBranding(t *testing.T) {
 	require.NotNil(t, apiErr)
 	assert.Equal(t, errWordForSubscribers, apiErr.Error.Error())
 
+	// The admin's rights win over the plan name, per plan or per student: a granted Free student downloads a clean
+	// Word file, and a plan can be set to stamp its PDFs and keep Word closed.
+	granted := fakeQuotas{q: &core.Quotas{PlanName: "Free", Limits: map[string]int{"cv_downloads": 1, core.QuotaCVUnbranded: 1, core.QuotaCVWord: 1}}}
+	f, data = setup(granted, 0)
+	_, apiErr = f.svc.ExportResume(context.Background(), uid, rid, api.ExportResumeRequest{Format: "pdf"})
+	require.Nil(t, apiErr)
+	text, _ = core.ExtractText("pdf", *data)
+	assert.NotContains(t, text, core.BrandLead, "cv_unbranded = 1 removes the stamp")
+	f, _ = setup(granted, 0)
+	_, apiErr = f.svc.ExportResume(context.Background(), uid, rid, api.ExportResumeRequest{Format: "docx"})
+	require.Nil(t, apiErr, "cv_word = 1 opens Word")
+	closed := fakeQuotas{q: &core.Quotas{PlanName: "Mensuel", Limits: map[string]int{core.QuotaCVUnbranded: 0, core.QuotaCVWord: 0}}}
+	f, data = setup(closed, 0)
+	_, apiErr = f.svc.ExportResume(context.Background(), uid, rid, api.ExportResumeRequest{Format: "pdf"})
+	require.Nil(t, apiErr)
+	text, _ = core.ExtractText("pdf", *data)
+	assert.Contains(t, text, core.BrandLead, "cv_unbranded = 0 stamps a paid plan too")
+	f, _ = setup(closed, 0)
+	_, apiErr = f.svc.ExportResume(context.Background(), uid, rid, api.ExportResumeRequest{Format: "docx"})
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusPaymentRequired, apiErr.Code, "cv_word = 0 closes Word")
+
 	f, _ = setup(fakeQuotas{err: core.ErrPeerUnavailable}, 0)
 	_, apiErr = f.svc.ExportResume(context.Background(), uid, rid, api.ExportResumeRequest{Format: "pdf"})
 	require.NotNil(t, apiErr)

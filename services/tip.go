@@ -36,16 +36,17 @@ type tipService struct {
 	tips      repositories.TipRepository
 	resumes   repositories.ResumeRepository
 	templates repositories.TemplateRepository
+	files     repositories.FileRepository
 	events    core.Publisher
 	now       func() time.Time
 	// check runs the 24 rules on a CV; tests replace it.
 	check func(ctx context.Context, res *db.Resume) api.ATSCheckResponse
 }
 
-func NewTipService(tips repositories.TipRepository, resumes repositories.ResumeRepository, templates repositories.TemplateRepository, events core.Publisher) TipService {
-	s := &tipService{tips: tips, resumes: resumes, templates: templates, events: events, now: time.Now}
+func NewTipService(tips repositories.TipRepository, resumes repositories.ResumeRepository, templates repositories.TemplateRepository, files repositories.FileRepository, events core.Publisher) TipService {
+	s := &tipService{tips: tips, resumes: resumes, templates: templates, files: files, events: events, now: time.Now}
 	s.check = func(ctx context.Context, res *db.Resume) api.ATSCheckResponse {
-		return checkResume(ctx, s.templates, res, "")
+		return checkResume(ctx, s.templates, s.files, res, "")
 	}
 	return s
 }

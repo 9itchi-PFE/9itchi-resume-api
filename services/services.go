@@ -44,7 +44,7 @@ func InitServices(config utils.AppConfig, repos *repositories.Repositories) *Ser
 			WithParser(clients.Ai), WithQuotas(clients.Payments), WithEvents(events)),
 		Template: NewTemplateService(repos.Template),
 		File:     NewFileService(repos.File, repos.Resume),
-		Tip:      NewTipService(repos.Tip, repos.Resume, repos.Template, events),
+		Tip:      NewTipService(repos.Tip, repos.Resume, repos.Template, repos.File, events),
 		Rewrite:  NewRewriteService(repos.Rewrite, repos.Resume, clients.Ai, clients.Payments),
 		Letter:   NewLetterService(repos.Resume),
 		Usage:    NewUsageService(UsageDeps{Quotas: clients.Payments, Resumes: repos.Resume, Files: repos.File, Rewrites: repos.Rewrite}),
