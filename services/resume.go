@@ -469,12 +469,12 @@ func (s *resumeService) ExportResume(ctx context.Context, userID string, id stri
 	if err != nil {
 		return nil, repoError(err, "resume not found")
 	}
-	branded, apiErr := s.checkDownloadQuota(ctx, userID)
+	branded, word, apiErr := s.checkDownloadQuota(ctx, userID)
 	if apiErr != nil {
 		return nil, apiErr
 	}
-	// The Word file is for subscribers (screen 4.1 download dialog); free downloads are branded PDFs.
-	if format == "docx" && branded {
+	// The Word file opens with the cv_word right (subscribers by default, screen 4.1 download dialog).
+	if format == "docx" && !word {
 		return nil, newError(http.StatusPaymentRequired, errWordForSubscribers)
 	}
 	data, content, apiErr := s.render(ctx, res, exporter, branded)
@@ -519,7 +519,7 @@ func (s *resumeService) ATSCheck(ctx context.Context, userID string, id string, 
 	if apiErr != nil {
 		return nil, apiErr
 	}
-	out := core.LockGroups(checkResume(ctx, s.templates, res, req.TargetLanguage), q.Shows)
+	out := core.LockGroups(checkResume(ctx, s.templates, s.files, res, req.TargetLanguage), q.Shows)
 	return &out, nil
 }
 
@@ -541,7 +541,7 @@ func (s *resumeService) UserCV(ctx context.Context, id string) (*api.UserCVRespo
 	if err != nil {
 		return nil, repoError(err, "resume not found")
 	}
-	check := checkResume(ctx, s.templates, res, "")
+	check := checkResume(ctx, s.templates, s.files, res, "")
 	return &api.UserCVResponse{
 		ResumeID: res.ID, Title: res.Title, Resumes: total, Version: res.Version,
 		Passed: check.Passed, Total: check.Total, ToFix: check.ToFix, UpdatedAt: res.UpdatedAt,
@@ -561,23 +561,18 @@ func (s *resumeService) UserDownloads(ctx context.Context, id string) (*api.User
 	return &api.UserDownloadsResponse{Count: n, LastAt: last}, nil
 }
 
-// checkResume runs the 24 rules on a CV as it is now, rendered with its template. targetLanguage is the language
-// of the company the student applies to, "" when not said.
-func checkResume(ctx context.Context, templates repositories.TemplateRepository, res *db.Resume, targetLanguage string) api.ATSCheckResponse {
+// checkResume runs the 24 rules on a CV as it is now, rendered exactly as it downloads (template, language, photo),
+// so the page count it reports is the one of the downloaded file. targetLanguage is the language of the company the
+// student applies to, "" when not said.
+func checkResume(ctx context.Context, templates repositories.TemplateRepository, files repositories.FileRepository, res *db.Resume, targetLanguage string) api.ATSCheckResponse {
 	content := mapping.ParseContent(res.Content)
-	layout := ""
-	if res.TemplateID != nil {
-		if t, err := templates.Get(ctx, *res.TemplateID); err == nil {
-			layout = t.Layout
-		}
+	layout, opts, err := renderSetup(ctx, templates, files, res)
+	if err != nil {
+		utils.Logger.Warn("ats check: photo not read, rendered without it", zap.Error(err))
 	}
 	lang := ""
 	if res.Language != nil {
 		lang = *res.Language
-	}
-	headings := "fr"
-	if lang == "en" {
-		headings = "en"
 	}
 	filename := ""
 	if name := exportFilename(content.Contact.Name, ""); name != "" {
@@ -588,38 +583,51 @@ func checkResume(ctx context.Context, templates repositories.TemplateRepository,
 		Language:       lang,
 		TargetLanguage: targetLanguage,
 		ExportFilename: filename,
-		Rendered:       core.RenderForCheck(ctx, content, layout, headings),
+		Rendered:       core.RenderForCheck(ctx, content, layout, opts),
 	})
 }
 
 // render draws the resume as it is now (template, language, photo) with the given exporter. branded adds the
 // "CV créé avec 9itchi" mark of the free download.
 func (s *resumeService) render(ctx context.Context, res *db.Resume, exporter core.Exporter, branded bool) ([]byte, api.ResumeContent, *models.ApiError) {
-	layout := ""
-	if res.TemplateID != nil {
-		if t, err := s.templates.Get(ctx, *res.TemplateID); err == nil {
-			layout = t.Layout
-		}
-	}
 	content := mapping.ParseContent(res.Content)
-	lang := "fr"
-	if res.Language != nil && *res.Language == "en" {
-		lang = "en"
+	layout, opts, err := renderSetup(ctx, s.templates, s.files, res)
+	if err != nil {
+		return nil, content, repoError(err, "resume not found")
 	}
-	opts := core.RenderOptions{Language: lang, Branded: branded}
-	if layout != "compact" {
-		if p, err := s.files.LatestPhoto(ctx, res.ID); err == nil {
-			opts.Photo, opts.PhotoFormat = p.Data, p.Format
-		} else if !errors.Is(err, repositories.ErrNotFound) {
-			return nil, content, repoError(err, "resume not found")
-		}
-	}
+	opts.Branded = branded
 	data, err := exporter.Render(ctx, content, layout, opts)
 	if err != nil {
 		utils.Logger.Error("export render failed", zap.Error(err))
 		return nil, content, newError(http.StatusInternalServerError, "export failed")
 	}
 	return data, content, nil
+}
+
+// renderSetup is the template layout and the options a CV renders with, the same for a download, an application
+// and the check: headings in its language (fr unless en) and its photo unless the template has none. files may be
+// nil (no photo). The error is a failed photo read; layout and options are still usable without the photo.
+func renderSetup(ctx context.Context, templates repositories.TemplateRepository, files repositories.FileRepository, res *db.Resume) (string, core.RenderOptions, error) {
+	layout := ""
+	if res.TemplateID != nil {
+		if t, err := templates.Get(ctx, *res.TemplateID); err == nil {
+			layout = t.Layout
+		}
+	}
+	opts := core.RenderOptions{Language: "fr"}
+	if res.Language != nil && *res.Language == "en" {
+		opts.Language = "en"
+	}
+	if layout == "compact" || files == nil {
+		return layout, opts, nil
+	}
+	p, err := files.LatestPhoto(ctx, res.ID)
+	if err == nil {
+		opts.Photo, opts.PhotoFormat = p.Data, p.Format
+	} else if !errors.Is(err, repositories.ErrNotFound) {
+		return layout, opts, err
+	}
+	return layout, opts, nil
 }
 
 // InternalResumePDF renders the CV as it is now, so an application always carries the current CV and not an

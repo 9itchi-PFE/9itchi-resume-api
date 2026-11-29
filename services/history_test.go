@@ -183,11 +183,21 @@ func TestDownloads(t *testing.T) {
 	require.Nil(t, apiErr)
 	assert.Equal(t, 1, d.Used)
 	assert.Equal(t, 5, *d.Limit)
+	assert.False(t, d.Stamped, "a paid plan downloads without the stamp")
+	assert.True(t, d.Word)
 
 	none, _ := newSprint2Fixture(WithQuotas(fakeQuotas{q: &core.Quotas{PlanName: "Free", Limits: map[string]int{"cv_downloads": 0}}}))
 	d, apiErr = none.svc.Downloads(context.Background(), uid)
 	require.Nil(t, apiErr)
 	assert.Equal(t, 0, *d.Limit, "no download without a subscription")
+	assert.True(t, d.Stamped)
+	assert.False(t, d.Word)
+
+	granted, _ := newSprint2Fixture(WithQuotas(fakeQuotas{q: &core.Quotas{PlanName: "Free", Limits: map[string]int{"cv_downloads": 2, core.QuotaCVUnbranded: 1, core.QuotaCVWord: 1}}}))
+	d, apiErr = granted.svc.Downloads(context.Background(), uid)
+	require.Nil(t, apiErr)
+	assert.False(t, d.Stamped, "a grant ticks the stamp off")
+	assert.True(t, d.Word, "a grant opens Word")
 
 	down, _ := newSprint2Fixture(WithQuotas(fakeQuotas{err: core.ErrPeerUnavailable}))
 	_, apiErr = down.svc.Downloads(context.Background(), uid)

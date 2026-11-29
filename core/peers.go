@@ -35,7 +35,7 @@ type Quotas struct {
 }
 
 // FreePlanName is payments-api's plan of a student with no subscription: no download, and only a part of the
-// diagnosis. An export on it, should its limits ever allow one, carries the 9itchi mark.
+// diagnosis. An export on it, should its limits ever allow one, carries the 9itchi mark unless cv_unbranded says otherwise.
 const FreePlanName = "Free"
 
 // Quota keys shared with payments-api.
@@ -54,7 +54,21 @@ const (
 	// QuotaAppResumes set to 0 closes the CV section of the app (every user route, 402); the admin opens it per
 	// plan or per student.
 	QuotaAppResumes = "app_resumes"
+	// QuotaCVUnbranded set to 1 lets downloads leave without the 9itchi stamp, 0 stamps them; the admin sets it per
+	// plan or per student. Absent: only the Free plan stamps.
+	QuotaCVUnbranded = "cv_unbranded"
+	// QuotaCVWord set to 1 opens the Word download, 0 keeps it closed (402). Absent: open on every plan but Free.
+	QuotaCVWord = "cv_word"
 )
+
+// Right reads a right the admin ticks or not per plan or per student (cv_unbranded, cv_word): 0 closes it, any
+// other value opens it, and without the key it is open on every plan but Free.
+func (q *Quotas) Right(key string) bool {
+	if v, ok := q.Limits[key]; ok {
+		return v != 0
+	}
+	return q.PlanName != FreePlanName
+}
 
 // RewriteInput is one line (or the summary) of a CV to rewrite, for an offer when JobTitle is set.
 type RewriteInput struct {

@@ -240,6 +240,9 @@ type ATSCheckResponse struct {
 	Total  int             `json:"total"`
 	ToFix  int             `json:"to_fix"`
 	Rules  []ATSRuleResult `json:"rules"`
+	// Pages of the CV as it downloads (same render as the export, photo included): what the preview shows as its
+	// page count, since the browser preview only estimates it. 0 when the render failed.
+	Pages int `json:"pages"`
 	// LockedGroups are the groups the student's plan does not show (their rules are "locked"); Passed, Total and
 	// ToFix still count the whole CV.
 	LockedGroups []string `json:"locked_groups"`
@@ -267,6 +270,9 @@ type VersionContentResponse struct {
 type DownloadsResponse struct {
 	Used  int  `json:"used"`
 	Limit *int `json:"limit"`
+	// Stamped: downloads carry the 9itchi stamp (right cv_unbranded closed); Word: the Word file is open (cv_word).
+	Stamped bool `json:"stamped"`
+	Word    bool `json:"word"`
 }
 
 // DuplicateResumeRequest is the body of POST /resumes/:id/duplicate.

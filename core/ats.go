@@ -185,7 +185,8 @@ func CheckATS(in ATSInput) api.ATSCheckResponse {
 	}
 
 	// Layout: fonts, colours and bold are guaranteed by every 9itchi template.
-	if pages := pageCount(in.Rendered); pages > 1 {
+	pages := pageCount(in.Rendered)
+	if pages > 1 {
 		okOr("one_page", &api.ATSFinding{Where: "layout", Was: strconv.Itoa(pages)})
 	} else {
 		okOr("one_page", nil)
@@ -217,7 +218,7 @@ func CheckATS(in ATSInput) api.ATSCheckResponse {
 		okOr("company_language", nil)
 	}
 
-	resp := api.ATSCheckResponse{Total: len(RuleIDs), Rules: make([]api.ATSRuleResult, 0, len(RuleIDs))}
+	resp := api.ATSCheckResponse{Total: len(RuleIDs), Pages: pages, Rules: make([]api.ATSRuleResult, 0, len(RuleIDs))}
 	for _, id := range RuleIDs {
 		r := results[id]
 		if r.Status != RuleFix {
@@ -471,8 +472,8 @@ func pageCount(data []byte) (n int) {
 }
 
 // RenderForCheck renders the CV with the PDF exporter so the page and size rules see what students download.
-func RenderForCheck(ctx context.Context, c api.ResumeContent, layout, language string) []byte {
-	out, err := NewPDFExporter().Render(ctx, c, layout, RenderOptions{Language: language})
+func RenderForCheck(ctx context.Context, c api.ResumeContent, layout string, opts RenderOptions) []byte {
+	out, err := NewPDFExporter().Render(ctx, c, layout, opts)
 	if err != nil {
 		return nil
 	}

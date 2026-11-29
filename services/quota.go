@@ -61,31 +61,32 @@ func (s *resumeService) checkResumeQuota(ctx context.Context, userID string) (*c
 
 // checkDownloadQuota enforces the plan's "cv_downloads" limit, counted over the current period of the
 // subscription: 402 beyond it, and at once when the plan allows no download (a student with no subscription). It
-// also says whether the export carries the 9itchi mark (the plan of a student with no subscription).
-func (s *resumeService) checkDownloadQuota(ctx context.Context, userID string) (branded bool, apiErr *models.ApiError) {
+// also says whether the export carries the 9itchi mark (right cv_unbranded) and whether the Word file is open (right
+// cv_word), both set by the admin per plan or per student.
+func (s *resumeService) checkDownloadQuota(ctx context.Context, userID string) (branded, word bool, apiErr *models.ApiError) {
 	if os.Getenv("UNLIMITED_DOWNLOADS") == "true" { // test environments: no plan limit on exports
-		return false, nil
+		return false, true, nil
 	}
 	q, apiErr := s.plan(ctx, userID)
 	if apiErr != nil || q == nil {
-		return false, apiErr
+		return false, true, apiErr
 	}
-	branded = q.PlanName == core.FreePlanName
+	branded, word = !q.Right(core.QuotaCVUnbranded), q.Right(core.QuotaCVWord)
 	limit, ok := q.Limits[core.QuotaCVDownloads]
 	if !ok {
-		return branded, nil
+		return branded, word, nil
 	}
 	if limit <= 0 {
-		return false, newError(http.StatusPaymentRequired, errDownloadNeedsPlan)
+		return false, false, newError(http.StatusPaymentRequired, errDownloadNeedsPlan)
 	}
 	n, err := s.files.CountExportsByUser(ctx, userID, q.PeriodStart)
 	if err != nil {
-		return false, repoError(err, "resume not found")
+		return false, false, repoError(err, "resume not found")
 	}
 	if n >= limit {
-		return false, newError(http.StatusPaymentRequired, errDownloadLimit)
+		return false, false, newError(http.StatusPaymentRequired, errDownloadLimit)
 	}
-	return branded, nil
+	return branded, word, nil
 }
 
 var stripAccents = transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)

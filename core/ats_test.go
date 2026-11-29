@@ -34,7 +34,7 @@ func goodCV() api.ResumeContent {
 
 func check(c api.ResumeContent, mod ...func(*ATSInput)) map[string]api.ATSRuleResult {
 	in := ATSInput{Content: c, Language: "fr", ExportFilename: "ines_mansour.pdf",
-		Rendered: RenderForCheck(context.Background(), c, "classic", "fr")}
+		Rendered: RenderForCheck(context.Background(), c, "classic", RenderOptions{Language: "fr"})}
 	for _, m := range mod {
 		m(&in)
 	}
@@ -59,7 +59,7 @@ func TestRuleList(t *testing.T) {
 
 func TestGoodCVPassesEverything(t *testing.T) {
 	c := goodCV()
-	out := CheckATS(ATSInput{Content: c, Language: "fr", ExportFilename: "ines_mansour.pdf", Rendered: RenderForCheck(context.Background(), c, "classic", "fr")})
+	out := CheckATS(ATSInput{Content: c, Language: "fr", ExportFilename: "ines_mansour.pdf", Rendered: RenderForCheck(context.Background(), c, "classic", RenderOptions{Language: "fr"})})
 	for _, r := range out.Rules {
 		assert.NotEqual(t, RuleFix, r.Status, "%s: %+v", r.ID, r.ATSFinding)
 	}
@@ -174,7 +174,7 @@ func TestDateKey(t *testing.T) {
 func TestPageCount(t *testing.T) {
 	assert.Equal(t, 0, pageCount(nil))
 	assert.Equal(t, 0, pageCount([]byte("%PDF-garbage")))
-	out := RenderForCheck(context.Background(), goodCV(), "modern", "en")
+	out := RenderForCheck(context.Background(), goodCV(), "modern", RenderOptions{Language: "en"})
 	require.NotEmpty(t, out)
 	assert.Equal(t, 1, pageCount(out))
 }

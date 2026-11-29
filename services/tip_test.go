@@ -39,7 +39,7 @@ func TestSendTips(t *testing.T) {
 	now := time.Date(2026, 11, 24, 10, 0, 0, 0, time.UTC)
 	const clean, gone, unlucky = "clean-user", "gone-user", "unlucky-user"
 	tips, resumes, events := &mocks.TipRepo{}, &mocks.ResumeRepo{}, &tipEvents{failFor: map[string]bool{unlucky: true}}
-	svc := NewTipService(tips, resumes, &mocks.TemplateRepo{}, events).(*tipService)
+	svc := NewTipService(tips, resumes, &mocks.TemplateRepo{}, &mocks.FileRepo{}, events).(*tipService)
 	svc.now = func() time.Time { return now }
 
 	var idleBefore, tippedBefore time.Time
@@ -87,7 +87,7 @@ func TestSendTipsClaimFails(t *testing.T) {
 	tips := &mocks.TipRepo{ClaimFn: func(context.Context, time.Time, time.Time, int) ([]db.TipClaim, error) {
 		return nil, errors.New("db down")
 	}}
-	_, apiErr := NewTipService(tips, &mocks.ResumeRepo{}, &mocks.TemplateRepo{}, core.LogPublisher{}).Send(context.Background())
+	_, apiErr := NewTipService(tips, &mocks.ResumeRepo{}, &mocks.TemplateRepo{}, &mocks.FileRepo{}, core.LogPublisher{}).Send(context.Background())
 	require.NotNil(t, apiErr)
 	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
 
@@ -96,7 +96,7 @@ func TestSendTipsClaimFails(t *testing.T) {
 		return []db.TipClaim{{UserID: uid, ResumeID: rid}}, nil
 	}}
 	resumes := &mocks.ResumeRepo{GetByIDFn: func(context.Context, string) (*db.Resume, error) { return nil, errors.New("db down") }}
-	res, apiErr := NewTipService(tips, resumes, &mocks.TemplateRepo{}, core.LogPublisher{}).Send(context.Background())
+	res, apiErr := NewTipService(tips, resumes, &mocks.TemplateRepo{}, &mocks.FileRepo{}, core.LogPublisher{}).Send(context.Background())
 	require.Nil(t, apiErr)
 	assert.Equal(t, 1, res.Failed)
 }

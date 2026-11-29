@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"9itchi-resume-api/core"
@@ -185,7 +186,10 @@ func (s *resumeService) Downloads(ctx context.Context, userID string) (*api.Down
 		return nil, apiErr
 	}
 	var since *time.Time
-	out := &api.DownloadsResponse{}
+	out := &api.DownloadsResponse{Word: true}
+	if q != nil && os.Getenv("UNLIMITED_DOWNLOADS") != "true" {
+		out.Stamped, out.Word = !q.Right(core.QuotaCVUnbranded), q.Right(core.QuotaCVWord)
+	}
 	if q != nil {
 		since = q.PeriodStart
 		if limit, ok := q.Limits[core.QuotaCVDownloads]; ok {
