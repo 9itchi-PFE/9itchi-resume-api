@@ -221,12 +221,14 @@ type ATSFinding struct {
 }
 
 // ATSRuleResult is one of the 24 rules: status ok|fix|tip, or locked when the student's plan does not show its
-// group; Where/Was/Now are set on fix (Now also on file_name).
+// group; Where/Was/Now are set on fix (Now also on file_name). Findings lists every offending line of a rule that
+// looks at lines (bullets, summary, skills), the first one being Where/Was.
 type ATSRuleResult struct {
 	ID     string `json:"id"`
 	Group  string `json:"group"`
 	Status string `json:"status"`
 	ATSFinding
+	Findings []ATSFinding `json:"findings,omitempty"`
 }
 
 // ATSCheckResponse is the result of the 24 rules (screen 4.2).

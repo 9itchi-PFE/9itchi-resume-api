@@ -191,6 +191,21 @@ func TestProjectsAndSkillGroupsAreChecked(t *testing.T) {
 	assert.Equal(t, RuleOK, findRule(out, "relevant_skills").Status, "grouped skills count")
 }
 
+func TestEveryOffendingLineIsListed(t *testing.T) {
+	c := goodCV()
+	long := strings.Repeat("a", MaxBulletRunes+1)
+	c.Experience[0].Description = []string{"Développé " + long, "", "Conçu une API.", "Mis en place " + long}
+	out := CheckATS(ATSInput{Content: c, Language: "fr", ExportFilename: "ines_mansour.pdf"})
+	r := findRule(out, "short_bullets")
+	require.Equal(t, RuleFix, r.Status)
+	assert.Equal(t, "experience[0].description[0]", r.Where, "the first line stays in where")
+	require.Len(t, r.Findings, 2)
+	assert.Equal(t, "experience[0].description[3]", r.Findings[1].Where)
+
+	assert.Empty(t, findRule(out, "contact_details").Findings, "rules that do not look at lines list nothing")
+	assert.Empty(t, findRule(out, "action_verbs").Findings, "a rule that passes lists nothing")
+}
+
 func TestLockGroups(t *testing.T) {
 	res := api.ATSCheckResponse{Passed: 1, Total: 3, ToFix: 2, Rules: []api.ATSRuleResult{
 		{ID: "summary", Group: "summary", Status: RuleOK},
