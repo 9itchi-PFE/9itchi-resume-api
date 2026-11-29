@@ -86,8 +86,8 @@ var ruleGroups = map[string]string{
 }
 
 // CheckATS runs the 24 rules. Where (a JSON path such as experience[0].description[1]) and Was point at the
-// first offending text so the client can highlight it and ask ai-api for a rewrite; Now is set only when the fix
-// is mechanical (the file name).
+// first offending text so the client can highlight it and ask ai-api for a rewrite; Findings lists every offending
+// line of the rules that look at lines. Now is set only when the fix is mechanical (the file name).
 func CheckATS(in ATSInput) api.ATSCheckResponse {
 	c := in.Content
 	results := map[string]api.ATSRuleResult{}
@@ -104,6 +104,17 @@ func CheckATS(in ATSInput) api.ATSCheckResponse {
 		} else {
 			set(id, RuleFix, f)
 		}
+	}
+	// okOrAll is okOr for the rules that look at lines: every offending line is listed so the student sees them at once.
+	okOrAll := func(id string, fs []api.ATSFinding) {
+		if len(fs) == 0 {
+			set(id, RuleOK, nil)
+			return
+		}
+		set(id, RuleFix, &fs[0])
+		r := results[id]
+		r.Findings = fs
+		results[id] = r
 	}
 
 	// Contact
@@ -122,7 +133,7 @@ func CheckATS(in ATSInput) api.ATSCheckResponse {
 	} else {
 		okOr("contact_details", nil)
 	}
-	okOr("no_personal_details", firstMatch(c, personalDetails))
+	okOrAll("no_personal_details", allMatches(c, personalDetails))
 	if len(c.Contact.Links) == 0 {
 		okOr("profile_links", &api.ATSFinding{Where: "contact.links"})
 	} else {
@@ -139,17 +150,15 @@ func CheckATS(in ATSInput) api.ATSCheckResponse {
 	}
 
 	// Experience bullets
-	okOr("action_verbs", firstBullet(c, func(b string) bool { return !startsWithPastVerb(b) }))
-	okOr("quantified_results", quantified(c))
-	okOr("short_bullets", firstBullet(c, func(b string) bool { return len([]rune(b)) > 200 }))
-	if f := firstBullet(c, hasFirstPerson); f != nil {
-		okOr("no_first_person", f)
-	} else if hasFirstPerson(sum) {
-		okOr("no_first_person", &api.ATSFinding{Where: "summary", Was: sum})
-	} else {
-		okOr("no_first_person", nil)
+	okOrAll("action_verbs", allBullets(c, func(b string) bool { return !startsWithPastVerb(b) }))
+	okOrAll("quantified_results", quantified(c))
+	okOrAll("short_bullets", allBullets(c, func(b string) bool { return len([]rune(b)) > MaxBulletRunes }))
+	firstPersonLines := allBullets(c, hasFirstPerson)
+	if hasFirstPerson(sum) {
+		firstPersonLines = append(firstPersonLines, api.ATSFinding{Where: "summary", Was: sum})
 	}
-	okOr("number_style", firstBullet(c, badNumberStyle))
+	okOrAll("no_first_person", firstPersonLines)
+	okOrAll("number_style", allBullets(c, badNumberStyle))
 	okOr("reverse_chronological", chronology(c))
 
 	// Education
@@ -158,7 +167,7 @@ func CheckATS(in ATSInput) api.ATSCheckResponse {
 	set("local_diplomas", RuleTip, nil)
 
 	// Skills
-	okOr("no_skill_ratings", ratings(c))
+	okOrAll("no_skill_ratings", ratings(c))
 	if n := len(c.AllSkills()); n == 0 || n > 20 {
 		okOr("relevant_skills", &api.ATSFinding{Where: "skills", Was: strconv.Itoa(n)})
 	} else {
@@ -240,16 +249,19 @@ func bullets(c api.ResumeContent, fn func(path, text string) bool) {
 	}
 }
 
-func firstBullet(c api.ResumeContent, bad func(string) bool) *api.ATSFinding {
-	var f *api.ATSFinding
+// MaxBulletRunes is the longest line rule short_bullets accepts: two lines of the CV.
+const MaxBulletRunes = 200
+
+// allBullets lists every experience or project line that breaks a rule, in CV order.
+func allBullets(c api.ResumeContent, bad func(string) bool) []api.ATSFinding {
+	var fs []api.ATSFinding
 	bullets(c, func(path, text string) bool {
 		if bad(text) {
-			f = &api.ATSFinding{Where: path, Was: text}
-			return true
+			fs = append(fs, api.ATSFinding{Where: path, Was: text})
 		}
 		return false
 	})
-	return f
+	return fs
 }
 
 var (
@@ -263,45 +275,39 @@ var (
 	yearRe     = regexp.MustCompile(`(19|20)\d{2}`)
 )
 
-func firstMatch(c api.ResumeContent, re *regexp.Regexp) *api.ATSFinding {
+// allMatches lists the summary and every line the pattern matches.
+func allMatches(c api.ResumeContent, re *regexp.Regexp) []api.ATSFinding {
+	var fs []api.ATSFinding
 	if re.MatchString(c.Summary) {
-		return &api.ATSFinding{Where: "summary", Was: c.Summary}
+		fs = append(fs, api.ATSFinding{Where: "summary", Was: c.Summary})
 	}
-	var f *api.ATSFinding
-	bullets(c, func(path, text string) bool {
-		if re.MatchString(text) {
-			f = &api.ATSFinding{Where: path, Was: text}
-			return true
-		}
-		return false
-	})
-	return f
+	return append(fs, allBullets(c, re.MatchString)...)
 }
 
 func hasFirstPerson(s string) bool { return firstPerson.MatchString(s) }
 
 func badNumberStyle(s string) bool { return smallDigit.MatchString(s) || bigWords.MatchString(s) }
 
-// quantified fails when fewer than half of the bullets contain a figure, pointing at the first one without.
-func quantified(c api.ResumeContent) *api.ATSFinding {
+// quantified fails when fewer than half of the bullets contain a figure, listing every line without one.
+func quantified(c api.ResumeContent) []api.ATSFinding {
 	total, with := 0, 0
-	var first *api.ATSFinding
+	var without []api.ATSFinding
 	bullets(c, func(path, text string) bool {
 		total++
 		if digitRe.MatchString(text) || strings.Contains(text, "[NOMBRE]") || strings.Contains(text, "[NUMBER]") {
 			with++
-		} else if first == nil {
-			first = &api.ATSFinding{Where: path, Was: text}
+		} else {
+			without = append(without, api.ATSFinding{Where: path, Was: text})
 		}
 		return false
 	})
 	if total == 0 {
-		return &api.ATSFinding{Where: "experience"}
+		return []api.ATSFinding{{Where: "experience"}}
 	}
 	if with*2 >= total {
 		return nil
 	}
-	return first
+	return without
 }
 
 // irregular English past forms and French participles that do not end in é/i/u/t/s.
@@ -399,18 +405,19 @@ func graduation(c api.ResumeContent) *api.ATSFinding {
 	return nil
 }
 
-func ratings(c api.ResumeContent) *api.ATSFinding {
+func ratings(c api.ResumeContent) []api.ATSFinding {
+	var fs []api.ATSFinding
 	for i, s := range c.Skills {
 		if ratingRe.MatchString(s) {
-			return &api.ATSFinding{Where: fmt.Sprintf("skills[%d]", i), Was: s}
+			fs = append(fs, api.ATSFinding{Where: fmt.Sprintf("skills[%d]", i), Was: s})
 		}
 	}
 	for i, s := range c.Languages {
 		if ratingRe.MatchString(s) {
-			return &api.ATSFinding{Where: fmt.Sprintf("languages[%d]", i), Was: s}
+			fs = append(fs, api.ATSFinding{Where: fmt.Sprintf("languages[%d]", i), Was: s})
 		}
 	}
-	return nil
+	return fs
 }
 
 // PageCount returns the pages of an uploaded file (0 for DOCX or when unknown).
