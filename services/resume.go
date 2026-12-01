@@ -400,8 +400,8 @@ func (s *resumeService) UpdateResume(ctx context.Context, userID string, id stri
 	if err != nil {
 		return nil, repoError(err, "resume not found")
 	}
-	resp := mapping.ResumeToResponse(res)
-	return &resp, nil
+	// With has_photo, as GET gives it: the client puts this answer in its cache and would hide the photo.
+	return s.response(ctx, res), nil
 }
 
 func (s *resumeService) DeleteResume(ctx context.Context, userID string, id string) *models.ApiError {

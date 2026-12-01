@@ -318,6 +318,10 @@ type RewriteRequest struct {
 	// [NOMBRE] / [NUMBER] mark), "shorten" (short_bullets), "numbers" (number_style), "verb" (action_verbs),
 	// "person" (no_first_person). Passed to ai-api as is.
 	Goal string `json:"goal" binding:"omitempty,oneof=quantify shorten numbers verb person"`
+	// AvoidVerbs / AvoidMeasures are what the other lines of the CV already open with or measure, passed to ai-api so
+	// lines fixed one by one vary. Not part of the cache key: the same line is never counted twice.
+	AvoidVerbs    []string `json:"avoid_verbs" binding:"max=80,dive,max=60"`
+	AvoidMeasures []string `json:"avoid_measures" binding:"max=80,dive,max=60"`
 }
 
 // RewriteResponse is what the AI proposes, with what is left of the plan's rewrites this month (Limit nil: no limit).

@@ -92,7 +92,7 @@ func (s *rewriteService) Rewrite(ctx context.Context, userID, resumeID string, r
 	case limit != nil && used >= *limit:
 		return nil, newError(http.StatusPaymentRequired, errRewriteLimit)
 	}
-	suggestions, warnings, err := s.ai.Rewrite(ctx, core.RewriteInput{Section: req.Section, Text: text, Language: language, JobTitle: strings.TrimSpace(req.JobTitle), Goal: req.Goal})
+	suggestions, warnings, err := s.ai.Rewrite(ctx, core.RewriteInput{Section: req.Section, Text: text, Language: language, JobTitle: strings.TrimSpace(req.JobTitle), Goal: req.Goal, AvoidVerbs: req.AvoidVerbs, AvoidMeasures: req.AvoidMeasures})
 	if err != nil {
 		utils.Logger.Warn("ai rewrite failed", zap.Error(err))
 		return nil, newError(http.StatusBadGateway, "the AI is unavailable, try again")
