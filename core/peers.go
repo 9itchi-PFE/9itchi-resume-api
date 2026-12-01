@@ -77,6 +77,9 @@ type RewriteInput struct {
 	Language string
 	JobTitle string
 	Goal     string // "quantify" or empty
+	// AvoidVerbs / AvoidMeasures: what the other lines of the CV already open with or measure.
+	AvoidVerbs    []string
+	AvoidMeasures []string
 }
 
 // Rewriter calls ai-api's internal rewrite route. Implementations never log the text.

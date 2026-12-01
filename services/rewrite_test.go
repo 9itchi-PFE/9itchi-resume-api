@@ -230,3 +230,17 @@ func TestRewriteUsageCountsThisMonth(t *testing.T) {
 	u, _ = free.Usage(context.Background(), uid)
 	require.Nil(t, u.Limit, "no quota: no limit")
 }
+
+func TestRewritePassesAvoidListsOutsideTheCacheKey(t *testing.T) {
+	svc, _, ai := newRewrite(map[string]int{core.QuotaAIRewrites: 5})
+	req := api.RewriteRequest{Section: "bullet", Text: "Développé des scripts", Goal: "quantify", AvoidVerbs: []string{"Développé"}, AvoidMeasures: []string{"utilisateurs"}}
+	first, apiErr := svc.Rewrite(context.Background(), uid, rid, req)
+	require.Nil(t, apiErr)
+	assert.Equal(t, []string{"Développé"}, ai.in.AvoidVerbs)
+	assert.Equal(t, []string{"utilisateurs"}, ai.in.AvoidMeasures)
+
+	req.AvoidVerbs = []string{"Conçu"}
+	again, apiErr := svc.Rewrite(context.Background(), uid, rid, req)
+	require.Nil(t, apiErr)
+	assert.Equal(t, first.Used, again.Used, "the same line with other avoid lists is the cached answer, not a new rewrite")
+}

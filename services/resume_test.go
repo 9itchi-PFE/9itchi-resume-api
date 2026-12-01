@@ -118,6 +118,17 @@ func TestUpdateTemplateSwitchKeepsContent(t *testing.T) {
 	assert.Nil(t, gotContent, "content must not be sent when only the template changes")
 }
 
+func TestUpdateResumeKeepsHasPhoto(t *testing.T) {
+	f := newFixture()
+	f.resumes.UpdateFn = func(_ context.Context, _, id string, _, _ *string, _ []byte) (*db.Resume, error) {
+		return &db.Resume{ID: id}, nil
+	}
+	f.files.HasPhotoFn = func(context.Context, string) (bool, error) { return true, nil }
+	got, apiErr := f.svc.UpdateResume(context.Background(), uid, rid, api.UpdateResumeRequest{Title: ptr("x")})
+	require.Nil(t, apiErr)
+	assert.True(t, got.HasPhoto, "the client caches this answer: has_photo must be as GET gives it")
+}
+
 func TestUpdateResumeNotOwned(t *testing.T) {
 	f := newFixture()
 	f.resumes.UpdateFn = func(context.Context, string, string, *string, *string, []byte) (*db.Resume, error) {
