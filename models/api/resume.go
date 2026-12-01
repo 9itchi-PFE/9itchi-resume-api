@@ -327,3 +327,9 @@ type RewriteResponse struct {
 	Limit       *int     `json:"limit"`
 	Used        int      `json:"used"`
 }
+
+// RewriteUsage is the plan's monthly limit of AI rewrites (null: no limit) and how many were made this month.
+type RewriteUsage struct {
+	Limit *int `json:"limit"`
+	Used  int  `json:"used"`
+}

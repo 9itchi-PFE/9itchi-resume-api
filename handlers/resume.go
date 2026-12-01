@@ -366,6 +366,18 @@ func Rewrite(svc services.RewriteService) gin.HandlerFunc {
 	}
 }
 
+// RewriteUsage: GET /me/rewrites (user) the plan's monthly limit of AI rewrites and how many were made.
+func RewriteUsage(svc services.RewriteService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.Usage(c.Request.Context(), c.GetString("user_id"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
 // ChooseEditable: PUT /resumes/:id/editable (user) keeps this CV editable beyond the plan's CV limit; the others
 // become read-only.
 func ChooseEditable(svc services.ResumeService) gin.HandlerFunc {

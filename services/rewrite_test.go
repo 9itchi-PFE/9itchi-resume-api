@@ -213,3 +213,20 @@ func TestRewriteGoalIsSentAndCachedApart(t *testing.T) {
 	require.Nil(t, apiErr)
 	assert.Equal(t, 2, ai.calls, "the same goal comes from the cache")
 }
+
+func TestRewriteUsageCountsThisMonth(t *testing.T) {
+	svc, repo, _ := newRewrite(map[string]int{core.QuotaAIRewrites: 5})
+	u, apiErr := svc.Usage(context.Background(), uid)
+	require.Nil(t, apiErr)
+	require.Equal(t, 5, *u.Limit)
+	require.Equal(t, 0, u.Used)
+	repo.at = time.Date(2026, 5, 2, 9, 0, 0, 0, time.UTC)
+	_, apiErr = svc.Rewrite(context.Background(), uid, rid, api.RewriteRequest{Section: "bullet", Text: "mai"})
+	require.Nil(t, apiErr)
+	u, _ = svc.Usage(context.Background(), uid)
+	require.Equal(t, 1, u.Used)
+
+	free, _, _ := newRewrite(map[string]int{})
+	u, _ = free.Usage(context.Background(), uid)
+	require.Nil(t, u.Limit, "no quota: no limit")
+}
