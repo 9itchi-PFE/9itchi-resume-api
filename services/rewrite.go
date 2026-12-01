@@ -28,6 +28,8 @@ const (
 type RewriteService interface {
 	// POST /resumes/:id/rewrite
 	Rewrite(ctx context.Context, userID, resumeID string, req api.RewriteRequest) (*api.RewriteResponse, *models.ApiError)
+	// GET /me/rewrites
+	Usage(ctx context.Context, userID string) (*api.RewriteUsage, *models.ApiError)
 }
 
 type rewriteService struct {
@@ -103,6 +105,15 @@ func (s *rewriteService) Rewrite(ctx context.Context, userID, resumeID string, r
 		return nil, repoError(err, "rewrite not found")
 	}
 	return s.respond(ctx, userID, saved.Suggestions, saved.Warnings)
+}
+
+// Usage is the plan's monthly limit of rewrites and how many the student made this month, shown before asking.
+func (s *rewriteService) Usage(ctx context.Context, userID string) (*api.RewriteUsage, *models.ApiError) {
+	limit, used, apiErr := s.usage(ctx, userID)
+	if apiErr != nil {
+		return nil, apiErr
+	}
+	return &api.RewriteUsage{Limit: limit, Used: used}, nil
 }
 
 // usage is the plan's monthly limit of rewrites and how many were made this calendar month (UTC); nil: no limit.
