@@ -1,6 +1,7 @@
 package core
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/go-pdf/fpdf"
@@ -31,9 +32,23 @@ func (d *cv) contactItems() []contactItem {
 		case strings.Contains(ll, "github."):
 			k = "github"
 		}
-		out = append(out, contactItem{kind: k, text: shortLink(l), url: safeURL(l), link: true})
+		out = append(out, contactItem{kind: k, text: shortLink(l), url: contactURL(l), link: true})
 	}
 	return out
+}
+
+var bareDomain = regexp.MustCompile(`^[\w-]+(\.[\w-]+)+(/\S*)?$`)
+
+// contactURL is the address a contact link opens: as typed when http(s), with https:// added to a bare
+// "linkedin.com/in/x", empty for anything else (no link is drawn).
+func contactURL(l string) string {
+	if u := safeURL(l); u != "" {
+		return u
+	}
+	if t := strings.TrimSpace(l); bareDomain.MatchString(t) {
+		return "https://" + t
+	}
+	return ""
 }
 
 // contactIcons lays the contact details out as icon + text items that wrap onto several lines.

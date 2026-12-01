@@ -529,14 +529,15 @@ func (d *cv) modernSide(order []string) {
 			d.para(l, b-0.5)
 		}
 	}
-	var contact []string
-	contact = append(contact, d.c.Contact.Email, d.c.Contact.Phone, d.c.Contact.Location)
-	for _, l := range d.c.Contact.Links {
-		contact = append(contact, shortLink(l))
-	}
-	if len(nonEmpty(contact...)) > 0 {
+	if items := d.contactItems(); len(items) > 0 {
 		sideHead(d.titles["contact"])
-		sideLines(contact...)
+		for _, it := range items {
+			y := pdf.GetY()
+			sideLines(it.text)
+			if it.url != "" && pdf.GetY() > y {
+				pdf.LinkString(d.x, y, d.w, pdf.GetY()-y, it.url)
+			}
+		}
 	}
 	sideSections := map[string]func(){
 		"skills": func() {

@@ -774,17 +774,22 @@ func (d *cv) contactLine(x, w, size float64, col, linkCol rgb, align string) {
 		d.contactIcons(x, w, size, col, linkCol, align)
 		return
 	}
+	d.contactText(x, w, size, col, linkCol, align)
+}
+
+// contactText is contactLine without icons; each link is clickable.
+func (d *cv) contactText(x, w, size float64, col, linkCol rgb, align string) {
 	pdf := d.pdf
 	type part struct {
-		t    string
-		link bool
+		t, url string
+		link   bool
 	}
 	var parts []part
 	for _, p := range nonEmpty(d.c.Contact.Email, d.c.Contact.Phone, d.c.Contact.Location) {
-		parts = append(parts, part{p, false})
+		parts = append(parts, part{p, "", false})
 	}
 	for _, l := range nonEmpty(d.c.Contact.Links...) {
-		parts = append(parts, part{shortLink(l), true})
+		parts = append(parts, part{shortLink(l), contactURL(l), true})
 	}
 	if len(parts) == 0 {
 		return
@@ -815,7 +820,11 @@ func (d *cv) contactLine(x, w, size float64, col, linkCol rgb, align string) {
 			c = linkCol
 		}
 		d.font(sans, "", size, c)
-		pdf.Write(d.lh(size), cleanText(p.t))
+		if p.url != "" {
+			pdf.WriteLinkString(d.lh(size), cleanText(p.t), p.url)
+		} else {
+			pdf.Write(d.lh(size), cleanText(p.t))
+		}
 	}
 	pdf.Ln(d.lh(size))
 	pdf.SetMargins(left, top, right)
@@ -901,16 +910,7 @@ func (d *cv) compact(opts RenderOptions) {
 		pdf.SetX(textX)
 		pdf.MultiCell(tw, d.lh(lk.title), cleanText(d.c.Contact.Headline), "", align, false)
 	}
-	var contact []string
-	contact = append(contact, d.c.Contact.Email, d.c.Contact.Phone, d.c.Contact.Location)
-	for _, l := range d.c.Contact.Links {
-		contact = append(contact, shortLink(l))
-	}
-	if line := join(lk.separator(), contact...); line != "" {
-		d.font(sans, "", b-0.5, lk.ink(cvCompact))
-		pdf.SetX(textX)
-		pdf.MultiCell(tw, d.lh(b-0.5), cleanText(line), "", align, false)
-	}
+	d.contactText(textX, tw, b-0.5, lk.ink(cvCompact), lk.ink(cvCompact), align)
 	if pdf.GetY() < top+22 && textX != d.x || pdf.GetY() < top+22 && tw != d.w {
 		pdf.SetY(top + 22)
 	}
