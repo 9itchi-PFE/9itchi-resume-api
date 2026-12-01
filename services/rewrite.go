@@ -73,6 +73,10 @@ func (s *rewriteService) Rewrite(ctx context.Context, userID, resumeID string, r
 		h.Write([]byte(req.Goal))
 		h.Write([]byte{0})
 	}
+	if v := goalCacheVersion[req.Goal]; v != "" { // a prompt fix for that goal: suggestions cached before it are not reused
+		h.Write([]byte(v))
+		h.Write([]byte{0})
+	}
 	hash := hex.EncodeToString(h.Sum(nil))
 
 	found, err := s.repo.Find(ctx, userID, hash)
@@ -151,3 +155,7 @@ func (s *rewriteService) respond(ctx context.Context, userID string, suggestions
 	}
 	return &api.RewriteResponse{Suggestions: suggestions, Warnings: warnings, Limit: limit, Used: used}, nil
 }
+
+// goalCacheVersion changes when the ai-api prompt for a goal changes, so that goal is asked again (and counted once more)
+// instead of handing back suggestions cached under the old prompt. "2": quantify varies its figures, users only for user lines.
+var goalCacheVersion = map[string]string{"quantify": "2"}

@@ -212,6 +212,13 @@ func TestRewriteGoalIsSentAndCachedApart(t *testing.T) {
 	_, apiErr = svc.Rewrite(context.Background(), uid, rid, quantify)
 	require.Nil(t, apiErr)
 	assert.Equal(t, 2, ai.calls, "the same goal comes from the cache")
+
+	old := goalCacheVersion["quantify"]
+	goalCacheVersion["quantify"] = old + "-next"
+	defer func() { goalCacheVersion["quantify"] = old }()
+	_, apiErr = svc.Rewrite(context.Background(), uid, rid, quantify)
+	require.Nil(t, apiErr)
+	assert.Equal(t, 3, ai.calls, "a new prompt version for the goal asks the AI again")
 }
 
 func TestRewriteUsageCountsThisMonth(t *testing.T) {
