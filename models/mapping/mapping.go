@@ -2,6 +2,7 @@ package mapping
 
 import (
 	"encoding/json"
+	"regexp"
 
 	"9itchi-resume-api/models/api"
 	"9itchi-resume-api/models/db"
@@ -41,7 +42,26 @@ func ParseContent(raw []byte) api.ResumeContent {
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &c)
 	}
-	return NormalizeContent(c)
+	c = NormalizeContent(c)
+	for i := range c.Experience {
+		c.Experience[i].Description = dropBulletMarks(c.Experience[i].Description)
+	}
+	for i := range c.Projects {
+		c.Projects[i].Description = dropBulletMarks(c.Projects[i].Description)
+	}
+	return c
+}
+
+// bulletMark is a list marker an imported CV left at the start of a line ("- Conçu", "• Built"): every template and
+// the web preview draw their own, so it showed twice. A dash or star counts only when a space follows, so "-30 %"
+// stays.
+var bulletMark = regexp.MustCompile(`^\s*(?:[•·▪●◦‣■□►▶➢➤✓✔]\s*|[-–—*](?:\s+|$))+`)
+
+func dropBulletMarks(lines []string) []string {
+	for i, l := range lines {
+		lines[i] = bulletMark.ReplaceAllString(l, "")
+	}
+	return lines
 }
 
 func ResumeToResponse(r *db.Resume) api.ResumeResponse {
