@@ -46,7 +46,12 @@ func visibleEntriesMark(c api.ResumeContent, mark bool) api.ResumeContent {
 		if beside {
 			loc = strings.TrimSpace(p.Location)
 		}
-		if r := metaText(p.Start, p.End, loc, order, mark, sep); r != "" {
+		// An imported project keeps its date in Year only: it stays the date when a location is folded beside it.
+		start := p.Start
+		if strings.TrimSpace(p.Start) == "" && strings.TrimSpace(p.End) == "" {
+			start = p.Year
+		}
+		if r := metaText(start, p.End, loc, order, mark, sep); r != "" {
 			p.Year = r
 		}
 	}
