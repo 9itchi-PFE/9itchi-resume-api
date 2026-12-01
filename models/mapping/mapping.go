@@ -57,9 +57,12 @@ func ParseContent(raw []byte) api.ResumeContent {
 // stays.
 var bulletMark = regexp.MustCompile(`^\s*(?:[•·▪●◦‣■□►▶➢➤✓✔]\s*|[-–—*](?:\s+|$))+`)
 
+// gluedMark is a dash read from a PDF without its space ("-Développé", a 9itchi export): a letter follows, never a figure.
+var gluedMark = regexp.MustCompile(`^[-–—*](\p{L})`)
+
 func dropBulletMarks(lines []string) []string {
 	for i, l := range lines {
-		lines[i] = bulletMark.ReplaceAllString(l, "")
+		lines[i] = gluedMark.ReplaceAllString(bulletMark.ReplaceAllString(l, ""), "$1")
 	}
 	return lines
 }
