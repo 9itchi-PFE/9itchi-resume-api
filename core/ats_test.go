@@ -95,7 +95,7 @@ func TestEachRuleCanFail(t *testing.T) {
 		{"quantified_results", func(c *api.ResumeContent) {
 			c.Experience[0].Description = []string{"Développé la page de réservation.", "Réduit le temps de chargement."}
 			c.Experience[1].Description = []string{"Conçu un lecteur de badges NFC."}
-		}, "experience[0].description[0]"},
+		}, "experience[0].description[1]"}, // the line a figure suits most ("Réduit le temps") comes first
 		{"short_bullets", func(c *api.ResumeContent) {
 			c.Experience[1].Description[0] = "Conçu " + strings.Repeat("un lecteur, ", 30) + "15 fois."
 		}, "experience[1].description[0]"},
@@ -214,6 +214,19 @@ func TestEveryOffendingLineIsListed(t *testing.T) {
 	assert.Len(t, q.Findings, 4)
 	assert.Equal(t, 2, q.Need)
 	assert.Empty(t, findRule(out, "action_verbs").Findings, "a rule that passes lists nothing")
+
+	// Only need lines must get a figure: the ones a figure suits come first, the others keep the CV's order.
+	c.Experience[0].Description = []string{"Conçu une API.", "Participé aux réunions d'équipe.", "Automatisé le déploiement des serveurs de test avec Ansible.",
+		"Rédigé la documentation.", "Optimisé les requêtes SQL du module de facturation.", "Réduit de 30 % les arrêts."}
+	q = findRule(CheckATS(ATSInput{Content: c, Language: "fr", ExportFilename: "ines_mansour.pdf"}), "quantified_results")
+	require.Len(t, q.Findings, 5)
+	assert.Equal(t, 2, q.Need)
+	var order []string
+	for _, f := range q.Findings {
+		order = append(order, f.Was)
+	}
+	assert.Equal(t, []string{"Automatisé le déploiement des serveurs de test avec Ansible.", "Optimisé les requêtes SQL du module de facturation.",
+		"Conçu une API.", "Participé aux réunions d'équipe.", "Rédigé la documentation."}, order)
 }
 
 func TestLockGroups(t *testing.T) {
