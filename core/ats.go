@@ -9,10 +9,14 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"9itchi-resume-api/models/api"
 
 	"github.com/ledongthuc/pdf"
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
 )
 
 // ATS rule statuses: fix counts as a point to correct, tip depends on where the student applies.
@@ -333,7 +337,38 @@ func quantified(c api.ResumeContent) ([]api.ATSFinding, int) {
 	if with*2 >= total {
 		return nil, 0
 	}
+	// Only need lines must get a figure: list first the ones a figure suits (the client asks the AI for those
+	// first), so a CV of 30 bullets gets its figures where they mean something, not on every line in order.
+	sort.SliceStable(without, func(i, j int) bool { return measurability(without[i].Was) > measurability(without[j].Was) })
 	return without, (total+1)/2 - with
+}
+
+// measurableStems are words (lower case, no accents, as prefixes) of what a figure naturally measures in a CV line:
+// a change (reduced, improved, automated), a scale (deployed, migrated, served) or a countable work (data, requests).
+var measurableStems = []string{
+	"optimi", "redui", "reduc", "amelio", "improv", "accele", "speed", "automati", "augment", "increas", "diminu",
+	"decreas", "migr", "deploy", "deplo", "scal", "perform", "latenc", "temps", "time", "donnee", "data", "requete",
+	"request", "utilisat", "user", "client", "serveur", "server", "pipeline", "transaction", "cout", "cost", "vente",
+	"sales", "trait", "process", "economi", "sav", "gagn",
+}
+
+// measurability scores how naturally a figure fits a line: one point per measurable word, one for a line long enough
+// to carry a result (60 characters). Ties keep the CV's order.
+func measurability(text string) int {
+	folded, _, _ := transform.String(transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC), strings.ToLower(text))
+	score := 0
+	for _, w := range strings.FieldsFunc(folded, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		for _, stem := range measurableStems {
+			if strings.HasPrefix(w, stem) {
+				score++
+				break
+			}
+		}
+	}
+	if utf8.RuneCountInString(text) >= 60 {
+		score++
+	}
+	return score
 }
 
 // irregular English past forms and French participles that do not end in é/i/u/t/s.
