@@ -159,5 +159,6 @@ func (s *rewriteService) respond(ctx context.Context, userID string, suggestions
 // goalCacheVersion changes when the ai-api prompt for a goal changes, so that goal is asked again (and counted once more)
 // instead of handing back suggestions cached under the old prompt. "2": quantify varies its figures, users only for user lines.
 // "3" (quantify) / "2" (the others): the CV check goals edit the line in place (same verb, same content; ai-api drops a
-// suggestion that loses the line's content), where quantify used to rebuild it around one clause.
-var goalCacheVersion = map[string]string{"quantify": "3", "numbers": "2", "person": "2", "verb": "2", "shorten": "2"}
+// suggestion that loses the line's content), where quantify used to rebuild it around one clause. "4" (quantify): the
+// figure reads as a result clause instead of being glued to the last noun ("… de voitures en [NOMBRE] min").
+var goalCacheVersion = map[string]string{"quantify": "4", "numbers": "2", "person": "2", "verb": "2", "shorten": "2"}
