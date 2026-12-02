@@ -298,8 +298,15 @@ func (d *docx) columnXML(layout string, lk look, sp twoColSpec, ci docxInk, widt
 	}
 	cut("languages")
 	for i, x := range d.c.Extra {
-		if len(nonEmpty(x.Items...)) > 0 {
+		if x.HasContent() {
 			heading(x.Title)
+			for _, e := range x.Entries {
+				w.WriteString(para(pp{before: 60, keepNext: true}, run(e.Title, bold)+run(prefix("  ", dates(e.Start, e.End)), ink)))
+				if e.Subtitle != "" || e.Location != "" {
+					w.WriteString(para(pp{}, run(join(" — ", e.Subtitle, e.Location), ink)))
+				}
+				bullets(e.Description)
+			}
 			bullets(x.Items)
 		}
 		cut("extra:" + strconv.Itoa(i))

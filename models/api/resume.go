@@ -1,6 +1,9 @@
 package api
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Limits enforced by the resume service.
 const (
@@ -19,7 +22,7 @@ const (
 //	 "skills":["Go"], "skill_groups":[{"label":"Langages","items":["C++"]}],
 //	 "languages":["Arabe: Langue maternelle"],
 //	 "certifications":[{"name","issuer","year"}],
-//	 "extra":[{"title":"Clubs","items":["..."]}]}
+//	 "extra":[{"title":"Clubs","items":["..."],"entries":[{"title","subtitle","location","start","end","description":["bullet"]}]}]}
 //
 // Dates (start/end) are free text such as "2021-03" or "Present". A language may carry its level after a colon.
 // skill_groups, when present, is what the templates show; skills stays the flat list. The new fields are optional,
@@ -80,8 +83,35 @@ type SkillGroup struct {
 
 // ExtraSection is a section added with "+ Ajouter une section" (clubs, prix, bénévolat...).
 type ExtraSection struct {
-	Title string   `json:"title" binding:"max=100"`
-	Items []string `json:"items" binding:"max=30,dive,max=1000"`
+	Title   string       `json:"title" binding:"max=100"`
+	Items   []string     `json:"items" binding:"max=30,dive,max=1000"`
+	Entries []ExtraEntry `json:"entries,omitempty" binding:"max=30,dive"`
+}
+
+// ExtraEntry is one dated item of an extra section (a prize, a club role, a post), shown like an education entry:
+// title and dates on the first line, organisation and place on the second, then its description bullets.
+type ExtraEntry struct {
+	Title       string   `json:"title" binding:"max=200"`
+	Subtitle    string   `json:"subtitle,omitempty" binding:"max=200"`
+	Location    string   `json:"location,omitempty" binding:"max=200"`
+	Start       string   `json:"start,omitempty" binding:"max=30"`
+	End         string   `json:"end,omitempty" binding:"max=30"`
+	Description []string `json:"description,omitempty" binding:"max=30,dive,max=1000"`
+}
+
+// HasContent reports whether the section shows anything: a plain line or an entry with a title.
+func (x ExtraSection) HasContent() bool {
+	for _, e := range x.Entries {
+		if strings.TrimSpace(e.Title) != "" {
+			return true
+		}
+	}
+	for _, it := range x.Items {
+		if strings.TrimSpace(it) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 type Certification struct {

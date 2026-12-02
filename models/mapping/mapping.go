@@ -49,6 +49,11 @@ func ParseContent(raw []byte) api.ResumeContent {
 	for i := range c.Projects {
 		c.Projects[i].Description = dropBulletMarks(c.Projects[i].Description)
 	}
+	for i := range c.Extra {
+		for j := range c.Extra[i].Entries {
+			c.Extra[i].Entries[j].Description = dropBulletMarks(c.Extra[i].Entries[j].Description)
+		}
+	}
 	return c
 }
 

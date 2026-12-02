@@ -737,8 +737,12 @@ func (d *cv) classic(opts RenderOptions) {
 	for _, key := range d.c.SectionOrder() {
 		if f := sections[key]; f != nil {
 			f()
-		} else if x, ok := extraAt(d.c, key); ok && len(nonEmpty(x.Items...)) > 0 {
+		} else if x, ok := extraAt(d.c, key); ok && x.HasContent() {
 			head(x.Title)
+			for _, e := range x.Entries {
+				d.extraEntry(e, eduEntry, eb)
+				d.bullets(e.Description, b, ink)
+			}
 			d.bullets(x.Items, b, ink)
 		}
 	}
@@ -1036,8 +1040,12 @@ func (d *cv) compact(opts RenderOptions) {
 	for _, key := range d.c.SectionOrder() {
 		if f := sections[key]; f != nil {
 			f()
-		} else if x, ok := extraAt(d.c, key); ok && len(nonEmpty(x.Items...)) > 0 {
+		} else if x, ok := extraAt(d.c, key); ok && x.HasContent() {
 			head(x.Title)
+			for _, e := range x.Entries {
+				d.extraEntry(e, flatEntry, eb)
+				d.bullets(e.Description, b, ink)
+			}
 			d.bullets(x.Items, b, ink)
 		}
 	}
