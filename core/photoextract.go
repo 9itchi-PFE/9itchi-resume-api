@@ -3,12 +3,16 @@ package core
 import (
 	"archive/zip"
 	"bytes"
+	"compress/zlib"
+	"errors"
 	"image"
 	"image/draw"
 	"image/jpeg"
 	_ "image/png" // decoding embedded PNGs
 	"io"
 	"path"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -26,29 +30,32 @@ func ExtractPhoto(format string, data []byte) (photo []byte) {
 			photo = nil
 		}
 	}()
-	var candidates [][]byte
+	var candidates []photoCandidate
 	switch format {
 	case "pdf":
-		candidates = pdfJPEGs(data)
+		candidates = pdfImages(data)
 	case "docx":
-		candidates = docxImages(data)
+		for _, b := range docxImages(data) {
+			if c, ok := encodedCandidate(b); ok {
+				candidates = append(candidates, c)
+			}
+		}
 	}
 	var best image.Image
 	bestArea := 0
 	for _, c := range candidates {
-		cfg, _, err := image.DecodeConfig(bytes.NewReader(c))
-		if err != nil || cfg.Width < minPhotoSide || cfg.Height < minPhotoSide {
+		if c.w < minPhotoSide || c.h < minPhotoSide {
 			continue
 		}
-		ratio := float64(cfg.Width) / float64(cfg.Height)
-		if ratio < 0.6 || ratio > 1.6 || cfg.Width*cfg.Height <= bestArea {
+		ratio := float64(c.w) / float64(c.h)
+		if ratio < 0.6 || ratio > 1.6 || c.w*c.h <= bestArea {
 			continue
 		}
-		img, _, err := image.Decode(bytes.NewReader(c))
+		img, err := c.decode()
 		if err != nil {
 			continue
 		}
-		best, bestArea = img, cfg.Width*cfg.Height
+		best, bestArea = img, c.w*c.h
 	}
 	if best == nil {
 		return nil
@@ -88,21 +95,58 @@ func flatten(img image.Image) image.Image {
 	return dst
 }
 
-// pdfJPEGs returns the raw DCT (JPEG) image streams of a PDF; they are stored as plain JPEG files inside the stream.
-func pdfJPEGs(data []byte) [][]byte {
-	var out [][]byte
-	marker := []byte("/DCTDecode")
-	for off := 0; ; {
-		i := bytes.Index(data[off:], marker)
-		if i < 0 {
-			return out
-		}
-		pos := off + i + len(marker)
-		s := bytes.Index(data[pos:], []byte("stream"))
+// photoCandidate is an embedded picture: its size is known before it is decoded, so only the chosen one is.
+type photoCandidate struct {
+	w, h   int
+	decode func() (image.Image, error)
+}
+
+// encodedCandidate wraps a JPEG or PNG file.
+func encodedCandidate(b []byte) (photoCandidate, bool) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return photoCandidate{}, false
+	}
+	return photoCandidate{w: cfg.Width, h: cfg.Height, decode: func() (image.Image, error) {
+		img, _, err := image.Decode(bytes.NewReader(b))
+		return img, err
+	}}, true
+}
+
+var (
+	pdfImageType = regexp.MustCompile(`/Subtype\s*/Image\b`)
+	pdfObjHeader = regexp.MustCompile(`(\d+)\s+\d+\s+obj\b`)
+	pdfSMaskRef  = regexp.MustCompile(`/SMask\s+(\d+)\s+\d+\s+R`)
+	pdfWidth     = regexp.MustCompile(`/Width\s+(\d+)`)
+	pdfHeight    = regexp.MustCompile(`/Height\s+(\d+)`)
+	pdfBits      = regexp.MustCompile(`/BitsPerComponent\s+(\d+)`)
+	pdfPredictor = regexp.MustCompile(`/Predictor\s+(\d+)`)
+)
+
+// pdfImages returns the image streams of a PDF a photo can be read from: JPEG (/DCTDecode, also behind
+// /FlateDecode) and 8-bit gray, RGB or CMYK pixels compressed with /FlateDecode, as Chrome-based builders
+// (FlowCV, Canva) store photos. Transparency masks (/SMask targets) are skipped: they are images of the photo's
+// size. JPEG 2000, indexed colours and other filters are not read.
+func pdfImages(data []byte) []photoCandidate {
+	masks := map[string]bool{}
+	for _, m := range pdfSMaskRef.FindAllSubmatch(data, -1) {
+		masks[string(m[1])] = true
+	}
+	var out []photoCandidate
+	for _, loc := range pdfImageType.FindAllIndex(data, -1) {
+		// The dictionary runs from the object header (or the previous object's end) to its stream keyword.
+		head := bytes.LastIndex(data[:loc[0]], []byte("obj"))
+		dictStart := max(head, 0)
+		s := bytes.Index(data[loc[1]:], []byte("stream"))
 		if s < 0 {
-			return out
+			break
 		}
-		start := pos + s + len("stream")
+		dict := data[dictStart : loc[1]+s]
+		if hdr := pdfObjHeader.FindAllSubmatch(data[max(head-24, 0):max(head+3, 0)], -1); head >= 0 && len(hdr) > 0 &&
+			masks[string(hdr[len(hdr)-1][1])] {
+			continue
+		}
+		start := loc[1] + s + len("stream")
 		if start < len(data) && data[start] == '\r' {
 			start++
 		}
@@ -111,14 +155,172 @@ func pdfJPEGs(data []byte) [][]byte {
 		}
 		e := bytes.Index(data[start:], []byte("endstream"))
 		if e < 0 {
-			return out
+			break
 		}
-		img := bytes.TrimRight(data[start:start+e], "\r\n ")
-		if bytes.HasPrefix(img, []byte{0xFF, 0xD8}) && len(img) <= maxEmbedBytes {
-			out = append(out, img)
+		stream := bytes.TrimRight(data[start:start+e], "\r\n ")
+		if len(stream) > maxEmbedBytes {
+			continue
 		}
-		off = start + e
+		if c, ok := pdfImage(dict, stream); ok {
+			out = append(out, c)
+		}
 	}
+	return out
+}
+
+// pdfImage reads one image stream given its dictionary.
+func pdfImage(dict, stream []byte) (photoCandidate, bool) {
+	flate := bytes.Contains(dict, []byte("/FlateDecode"))
+	switch {
+	case bytes.Contains(dict, []byte("/DCTDecode")):
+		if flate {
+			b, err := inflate(stream, maxEmbedBytes)
+			if err != nil {
+				return photoCandidate{}, false
+			}
+			stream = b
+		}
+		if !bytes.HasPrefix(stream, []byte{0xFF, 0xD8}) {
+			return photoCandidate{}, false
+		}
+		return encodedCandidate(stream)
+	case flate:
+		w, h := pdfInt(pdfWidth, dict), pdfInt(pdfHeight, dict)
+		if w <= 0 || h <= 0 || w > 5000 || h > 5000 || pdfInt(pdfBits, dict) != 8 || bytes.Contains(dict, []byte("/Indexed")) {
+			return photoCandidate{}, false
+		}
+		predictor := pdfInt(pdfPredictor, dict)
+		return photoCandidate{w: w, h: h, decode: func() (image.Image, error) {
+			pixels, err := inflate(stream, w*h*4+h)
+			if err != nil {
+				return nil, err
+			}
+			return rawPixels(pixels, w, h, predictor >= 10)
+		}}, true
+	}
+	return photoCandidate{}, false
+}
+
+func pdfInt(re *regexp.Regexp, dict []byte) int {
+	m := re.FindSubmatch(dict)
+	if m == nil {
+		return 0
+	}
+	n, err := strconv.Atoi(string(m[1]))
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// inflate decompresses a /FlateDecode stream (zlib), reading at most limit bytes.
+func inflate(stream []byte, limit int) ([]byte, error) {
+	zr, err := zlib.NewReader(bytes.NewReader(stream))
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	out, err := io.ReadAll(io.LimitReader(zr, int64(limit)+1))
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, err
+	}
+	if len(out) > limit {
+		return nil, errors.New("image stream too large")
+	}
+	return out, nil
+}
+
+// rawPixels builds an image from 8-bit samples; the component count (1 gray, 3 RGB, 4 CMYK) is what the size
+// gives, which also covers ICC-based colour spaces. PNG predictors (row filter bytes) are undone first.
+func rawPixels(b []byte, w, h int, png bool) (image.Image, error) {
+	n := 0
+	for _, c := range []int{1, 3, 4} {
+		row := w * c
+		if png {
+			row++
+		}
+		if len(b) == row*h {
+			n = c
+			break
+		}
+	}
+	if n == 0 {
+		return nil, errors.New("unexpected image size")
+	}
+	if png {
+		var err error
+		if b, err = unpredictPNG(b, w*n, n, h); err != nil {
+			return nil, err
+		}
+	}
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for i := 0; i < w*h; i++ {
+		p := b[i*n : i*n+n]
+		var r, g, bl uint8
+		switch n {
+		case 1:
+			r, g, bl = p[0], p[0], p[0]
+		case 3:
+			r, g, bl = p[0], p[1], p[2]
+		case 4: // CMYK
+			k := 255 - int(p[3])
+			r, g, bl = uint8((255-int(p[0]))*k/255), uint8((255-int(p[1]))*k/255), uint8((255-int(p[2]))*k/255)
+		}
+		img.Pix[i*4], img.Pix[i*4+1], img.Pix[i*4+2], img.Pix[i*4+3] = r, g, bl, 255
+	}
+	return img, nil
+}
+
+// unpredictPNG undoes the PNG row filters (None, Sub, Up, Average, Paeth) of a predicted stream.
+func unpredictPNG(b []byte, rowLen, bpp, h int) ([]byte, error) {
+	out := make([]byte, rowLen*h)
+	prev := make([]byte, rowLen)
+	for y := 0; y < h; y++ {
+		filter, src := b[y*(rowLen+1)], b[y*(rowLen+1)+1:(y+1)*(rowLen+1)]
+		cur := out[y*rowLen : (y+1)*rowLen]
+		for x := 0; x < rowLen; x++ {
+			var left, upLeft byte
+			if x >= bpp {
+				left, upLeft = cur[x-bpp], prev[x-bpp]
+			}
+			up := prev[x]
+			switch filter {
+			case 0:
+				cur[x] = src[x]
+			case 1:
+				cur[x] = src[x] + left
+			case 2:
+				cur[x] = src[x] + up
+			case 3:
+				cur[x] = src[x] + byte((int(left)+int(up))/2)
+			case 4:
+				cur[x] = src[x] + paeth(left, up, upLeft)
+			default:
+				return nil, errors.New("unknown png filter")
+			}
+		}
+		prev = cur
+	}
+	return out, nil
+}
+
+func paeth(a, b, c byte) byte {
+	p := int(a) + int(b) - int(c)
+	pa, pb, pc := abs(p-int(a)), abs(p-int(b)), abs(p-int(c))
+	switch {
+	case pa <= pb && pa <= pc:
+		return a
+	case pb <= pc:
+		return b
+	}
+	return c
+}
+
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
 }
 
 // docxImages returns the pictures stored under word/media.

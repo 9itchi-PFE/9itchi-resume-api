@@ -115,3 +115,52 @@ func TestWriteRowsFontWithoutWidths(t *testing.T) {
 	writeRows(&sb, texts)
 	assert.Equal(t, "Degree,ENIS 2\n", sb.String())
 }
+
+func TestMarkBullets(t *testing.T) {
+	in := "Agence, Stagiaire DevOps\n" +
+		"Stage dʼété :\n" +
+		"•   Conçu un pipeline CI/CD\n" +
+		" Conteneurisé avec Docker\n" +
+		"▪\n" +
+		"Automatisé les déploiements\n" +
+		"– Réduit le temps de build\n" +
+		"-12 % de coûts\n" +
+		" +216 20 000 000\n" +
+		"* • Testé avec Jest"
+	assert.Equal(t, "Agence, Stagiaire DevOps\n"+
+		"Stage dʼété :\n"+
+		"- Conçu un pipeline CI/CD\n"+
+		"- Conteneurisé avec Docker\n"+
+		"- Automatisé les déploiements\n"+
+		"- Réduit le temps de build\n"+
+		"-12 % de coûts\n"+
+		" +216 20 000 000\n"+
+		"- Testé avec Jest", markBullets(in),
+		"glyphs and Wingdings bullets become \"- \", a lone marker joins the next line, labels, figures and icon fonts stay")
+}
+
+func TestExtractTextDOCXListParagraphs(t *testing.T) {
+	data := docxFile(t, `<?xml version="1.0"?><w:document xmlns:w="w"><w:body>
+<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr><w:r><w:t>Expérience</w:t></w:r></w:p>
+<w:p><w:r><w:t>Stage d'été :</w:t></w:r></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:t>Conçu un pipeline</w:t></w:r><w:r><w:t xml:space="preserve"> CI/CD</w:t></w:r></w:p>
+<w:p><w:pPr><w:pStyle w:val="ListBullet"/></w:pPr><w:r><w:t>Conteneurisé avec Docker</w:t></w:r></w:p>
+<w:p><w:r><w:t>• Testé avec Jest</w:t></w:r></w:p>
+</w:body></w:document>`)
+	text, err := ExtractText("docx", data)
+	require.NoError(t, err)
+	assert.Equal(t, "Expérience\nStage d'été :\n- Conçu un pipeline CI/CD\n- Conteneurisé avec Docker\n- Testé avec Jest", text,
+		"Word draws list bullets itself: numbered and list-style paragraphs get \"- \", a numbered heading does not")
+}
+
+func TestExtractTextPDFKeepsBullets(t *testing.T) {
+	data, err := NewPDFExporter().Render(context.Background(), api.ResumeContent{
+		Contact:    api.Contact{Name: "Ines Mansour"},
+		Experience: []api.Experience{{Company: "Agence", Title: "Stagiaire DevOps", Description: []string{"Conçu un pipeline CI/CD", "Conteneurisé avec Docker"}}},
+	}, "modern", RenderOptions{})
+	require.NoError(t, err)
+	text, err := ExtractText("pdf", data)
+	require.NoError(t, err)
+	assert.Contains(t, text, "\n- Conçu un pipeline CI/CD\n- Conteneurisé avec Docker")
+	assert.Contains(t, text, "Stagiaire DevOps — Agence\n", "the entry line is not a bullet")
+}

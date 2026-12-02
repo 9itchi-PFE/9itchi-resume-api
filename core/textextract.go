@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ledongthuc/pdf"
 )
@@ -35,7 +36,7 @@ func ExtractText(format string, data []byte) (text string, err error) {
 	if err != nil {
 		return "", err
 	}
-	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(markBullets(text))
 	if text == "" {
 		return "", ErrNoText
 	}
@@ -43,6 +44,64 @@ func ExtractText(format string, data []byte) (text string, err error) {
 		text = string(r[:MaxExtractedText])
 	}
 	return text, nil
+}
+
+// symbolBullets are the bullets Word draws with the Symbol and Wingdings fonts, which PDFs map to the private
+// use area. Only these: icon fonts (Font Awesome phone, envelope...) use other codes of the same area.
+var symbolBullets = map[rune]bool{0xF0B7: true, 0xF0A7: true, 0xF0A8: true, 0xF076: true, 0xF0D8: true, 0xF0FC: true,
+	0xF06E: true, 0xF0E8: true}
+
+// isBulletGlyph reports a character CVs draw as a list marker.
+func isBulletGlyph(r rune) bool {
+	switch r {
+	case '•', '·', '●', '○', '▪', '■', '□', '◦', '‣', '⁃', '➢', '➤', '►', '▸', '✓', '✔', '❖', '◆', '◇', '→':
+		return true
+	}
+	return symbolBullets[r]
+}
+
+// bulletBody returns the text of a line after its list marker(s), and whether the line starts with one. A dash,
+// star or plus counts only when a space follows ("-12 %" is not a bullet).
+func bulletBody(line string) (string, bool) {
+	t, found := strings.TrimSpace(line), false
+	for t != "" {
+		r, size := utf8.DecodeRuneInString(t)
+		rest := t[size:]
+		dash := (r == '-' || r == '*' || r == '+' || r == '–') && (rest == "" || rest[0] == ' ' || rest[0] == '\t')
+		if !isBulletGlyph(r) && !dash {
+			break
+		}
+		t, found = strings.TrimSpace(rest), true
+	}
+	return t, found
+}
+
+// markBullets writes every list marker at the start of a line as "- ", the one marker the AI parser is told to
+// read as the CV's own bullets, so it does not take labels ("Stage d'été :") or subtitles for bullets. A marker
+// alone on its line (drawn on its own baseline) goes to the next line.
+func markBullets(text string) string {
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines))
+	pending := false
+	for _, l := range lines {
+		body, ok := bulletBody(l)
+		switch {
+		case ok && body == "":
+			pending = true
+			continue
+		case pending && strings.TrimSpace(l) != "":
+			body, ok, pending = strings.TrimSpace(l), true, false
+			if b, again := bulletBody(body); again {
+				body = b
+			}
+		}
+		if ok {
+			out = append(out, "- "+body)
+		} else {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 func pdfPlainText(data []byte) (text string, err error) {
@@ -152,11 +211,24 @@ func docxText(data []byte) (string, error) {
 	return "", errors.New("unreadable docx")
 }
 
-// docxXMLText keeps the text runs (w:t), tabs and line breaks, one line per paragraph (w:p).
+// xmlAttr is the value of an element's attribute by local name (w:val -> "val"), "" when absent.
+func xmlAttr(e xml.StartElement, name string) string {
+	for _, a := range e.Attr {
+		if a.Name.Local == name {
+			return a.Value
+		}
+	}
+	return ""
+}
+
+// docxXMLText keeps the text runs (w:t), tabs and line breaks, one line per paragraph (w:p). A list paragraph
+// (numbering w:numPr, or a list style) starts with "- ": Word draws its bullet, so the text has none. A
+// numbered heading style is not a list.
 func docxXMLText(r io.Reader) (string, error) {
 	dec := xml.NewDecoder(r)
 	var sb strings.Builder
 	inText := false
+	list, heading, started := false, false, false
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -174,6 +246,12 @@ func docxXMLText(r io.Reader) (string, error) {
 				sb.WriteByte('\t')
 			case "br":
 				sb.WriteByte('\n')
+			case "numPr":
+				list = true
+			case "pStyle":
+				style := strings.ToLower(xmlAttr(t, "val"))
+				heading = heading || strings.HasPrefix(style, "heading") || strings.HasPrefix(style, "titre")
+				list = list || strings.Contains(style, "list")
 			}
 		case xml.EndElement:
 			switch t.Name.Local {
@@ -181,9 +259,16 @@ func docxXMLText(r io.Reader) (string, error) {
 				inText = false
 			case "p":
 				sb.WriteByte('\n')
+				list, heading, started = false, false, false
 			}
 		case xml.CharData:
 			if inText {
+				if !started && list && !heading && strings.TrimSpace(string(t)) != "" {
+					sb.WriteString("- ")
+				}
+				if strings.TrimSpace(string(t)) != "" {
+					started = true
+				}
 				sb.Write(t)
 			}
 		}
