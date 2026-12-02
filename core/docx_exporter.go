@@ -434,7 +434,7 @@ func (d *docx) classic() string {
 		}
 	}
 	o.cut("languages")
-	d.extra(heading, ink, o)
+	d.extra(width, heading, ink, o)
 	o.replace(d.c.SectionOrder())
 	return sectPr(mm(12), mm(14), mm(12), mm(14))
 }
@@ -482,10 +482,19 @@ func listXML(s *api.CVStyle) (glyph string, left, hang int) {
 	return
 }
 
-func (d *docx) extra(heading func(string), p rp, o *ordered) {
+func (d *docx) extra(width int, heading func(string), p rp, o *ordered) {
 	for i, x := range d.c.Extra {
-		if len(nonEmpty(x.Items...)) > 0 {
+		if x.HasContent() {
 			heading(x.Title)
+			b := p
+			b.bold = true
+			for _, e := range x.Entries {
+				d.add(rowP(width, []string{run(e.Title, b)}, dates(e.Start, e.End), p, pp{keepNext: true}))
+				if e.Subtitle != "" || e.Location != "" {
+					d.add(rowP(width, []string{run(e.Subtitle, p)}, e.Location, p, pp{}))
+				}
+				d.bullets(e.Description, p)
+			}
 			d.bullets(x.Items, p)
 		}
 		o.cut("extra:" + strconv.Itoa(i))
@@ -644,8 +653,15 @@ func (d *docx) modern(branded bool) string {
 	}
 	om.cut("certifications")
 	for i, x := range d.c.Extra {
-		if len(nonEmpty(x.Items...)) > 0 {
+		if x.HasContent() {
 			heading(x.Title)
+			for _, e := range x.Entries {
+				row([]string{run(e.Title, bold)}, dates(e.Start, e.End), pp{before: 40})
+				if e.Subtitle != "" || e.Location != "" {
+					row([]string{run(join(" — ", e.Subtitle, e.Location), muted)}, "", pp{})
+				}
+				bullets(e.Description)
+			}
 			bullets(x.Items)
 		}
 		om.cut("extra:" + strconv.Itoa(i))
@@ -782,7 +798,7 @@ func (d *docx) compact() string {
 		}
 	}
 	o.cut("languages")
-	d.extra(heading, ink, o)
+	d.extra(width, heading, ink, o)
 	o.replace(d.c.SectionOrder())
 	return sectPr(mm(12), mm(15), mm(12), mm(15))
 }

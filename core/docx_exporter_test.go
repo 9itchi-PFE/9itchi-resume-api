@@ -48,7 +48,8 @@ func richContent() api.ResumeContent {
 	c.Projects = []api.Project{{Name: "Lecteur NFC", Tech: "C++", Year: "2026", Description: []string{"Conçu un lecteur"}}}
 	c.SkillGroups = []api.SkillGroup{{Label: "Langages", Items: []string{"C++", "Go"}}}
 	c.Languages = []string{"Arabe: Langue maternelle"}
-	c.Extra = []api.ExtraSection{{Title: "Clubs", Items: []string{"IEEE ENIS"}}}
+	c.Extra = []api.ExtraSection{{Title: "Clubs", Items: []string{"IEEE ENIS"}}, {Title: "Prix", Entries: []api.ExtraEntry{{
+		Title: "3e place, Hello World", Subtitle: "IEEE CIS Sfax", Location: "Sfax", Start: "04/2023", Description: []string{"Résolu 5 problèmes"}}}}}
 	return c
 }
 
@@ -60,7 +61,7 @@ func TestDOCXLayouts(t *testing.T) {
 			require.NoError(t, err)
 			files := zipFiles(t, out)
 			doc := files["word/document.xml"]
-			for _, want := range []string{"Jane Doe", "Élève ingénieure", "Lecteur NFC", "Langages", "Langue maternelle", "IEEE ENIS"} {
+			for _, want := range []string{"Jane Doe", "Élève ingénieure", "Lecteur NFC", "Langages", "Langue maternelle", "IEEE ENIS", "3e place, Hello World", "IEEE CIS Sfax", "04/2023", "Résolu 5 problèmes"} {
 				assert.Contains(t, doc, want)
 			}
 			_, hasPhoto := files["word/media/photo.png"]
@@ -112,7 +113,7 @@ func TestPDFPhotoAndNewSections(t *testing.T) {
 		require.NoError(t, err, layout)
 		text, err := ExtractText("pdf", out)
 		require.NoError(t, err)
-		for _, want := range []string{"Lecteur NFC", "Langages", "IEEE ENIS"} {
+		for _, want := range []string{"Lecteur NFC", "Langages", "IEEE ENIS", "3e place, Hello World", "04/2023", "IEEE CIS Sfax", "Sfax"} {
 			assert.Contains(t, text, want, layout)
 		}
 		assert.True(t, bytes.Contains(out, []byte("/Subtype /Image")), layout)

@@ -343,7 +343,7 @@ func (d *cv) contactColumn(ci colInk) {
 
 // column draws the sections of one column (side or main) in the user's order.
 func (d *cv) column(order []string, side bool, layout string, sp twoColSpec, ci colInk) {
-	sections, head := d.columnSections(layout, sp, ci)
+	sections, head, es := d.columnSections(layout, sp, ci)
 	d.locCol = ci.loc
 	for _, key := range order {
 		if sp.sideKeys[key] != side {
@@ -351,15 +351,19 @@ func (d *cv) column(order []string, side bool, layout string, sp twoColSpec, ci 
 		}
 		if f := sections[key]; f != nil {
 			f()
-		} else if x, ok := extraAt(d.c, key); ok && len(nonEmpty(x.Items...)) > 0 {
+		} else if x, ok := extraAt(d.c, key); ok && x.HasContent() {
 			head(x.Title)
+			for _, e := range x.Entries {
+				d.extraEntry(e, es, d.lk.entry)
+				d.bullets(e.Description, d.body, ci.ink)
+			}
 			d.bullets(x.Items, d.body, ci.ink)
 		}
 	}
 }
 
 // columnSections are the section drawers of a two-column layout in the colors ci, and its heading.
-func (d *cv) columnSections(layout string, sp twoColSpec, ci colInk) (map[string]func(), func(string)) {
+func (d *cv) columnSections(layout string, sp twoColSpec, ci colInk) (map[string]func(), func(string), entryStyle) {
 	pdf, lk := d.pdf, d.lk
 	b, eb, ink := d.body, lk.entry, ci.ink
 	head := func(t string) {
@@ -398,7 +402,7 @@ func (d *cv) columnSections(layout string, sp twoColSpec, ci colInk) (map[string
 		}
 		return ly, ok
 	}
-	return map[string]func(){
+	sections := map[string]func(){
 		"summary": func() {
 			if s := strings.TrimSpace(d.c.Summary); s != "" {
 				head(d.titles["summary"])
@@ -509,7 +513,8 @@ func (d *cv) columnSections(layout string, sp twoColSpec, ci colInk) (map[string
 				d.row(d.segs(seg{text: name, family: sans, style: "B", col: ink}), level, lv, eb)
 			}
 		},
-	}, head
+	}
+	return sections, head, st
 }
 
 // modernSide is the side column of the modern layout: small spaced titles, contact, skills and languages.

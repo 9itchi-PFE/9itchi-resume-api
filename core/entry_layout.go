@@ -89,6 +89,15 @@ type entryStyle struct {
 	date, locR           func()           // fonts of the right-hand dates and of the location on the second row
 }
 
+// extraEntry draws one dated item of an extra section: title and dates, then organisation and place, like an
+// education entry.
+func (d *cv) extraEntry(e api.ExtraEntry, st entryStyle, size float64) {
+	d.row(d.segs(st.bold(e.Title)), st.date, dates(e.Start, e.End), size)
+	if e.Subtitle != "" || e.Location != "" {
+		d.row(d.segs(st.sub(e.Subtitle)), st.locR, e.Location, size)
+	}
+}
+
 // entryRows draws the header of an experience or education entry in the user's layout.
 func (d *cv) entryRows(l entryLayout, p entryParts, dateText, loc string, st entryStyle, size float64) {
 	first, second := p.firstSecond(l)
