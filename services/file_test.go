@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"9itchi-resume-api/models/db"
@@ -72,4 +73,24 @@ func TestFileServiceListAndDelete(t *testing.T) {
 	apiErr = svc.DeleteFile(context.Background(), uid, rid, fid)
 	require.NotNil(t, apiErr)
 	assert.Equal(t, http.StatusNotFound, apiErr.Code)
+}
+
+func TestFileServiceUserUploadsForTheTeam(t *testing.T) {
+	svc, _, files := newFileSvc()
+	files.OriginalsByUserFn = func(_ context.Context, userID string) ([]db.ResumeFileMeta, error) {
+		assert.Equal(t, uid, userID)
+		return []db.ResumeFileMeta{{ID: fid, ResumeID: rid, Kind: "original", Filename: "cv.pdf"}}, nil
+	}
+	list, apiErr := svc.UserUploads(context.Background(), strings.ToUpper(uid))
+	require.Nil(t, apiErr)
+	require.Len(t, list.Items, 1)
+	assert.Equal(t, "cv.pdf", list.Items[0].Filename)
+
+	_, apiErr = svc.UserUpload(context.Background(), uid, fid)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusNotFound, apiErr.Code)
+
+	_, apiErr = svc.UserUploads(context.Background(), "nope")
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusBadRequest, apiErr.Code)
 }

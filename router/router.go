@@ -67,6 +67,8 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		adminGroup.GET("/admin/users/:id/cv", handlers.UserCV(services.Resume))
 		adminGroup.GET("/admin/users/:id/downloads", handlers.UserDownloads(services.Resume))
 		adminGroup.GET("/admin/users/:id/usage", handlers.UserUsage(services.Usage))
+		adminGroup.GET("/admin/users/:id/uploads", handlers.UserUploads(services.File))
+		adminGroup.GET("/admin/users/:id/uploads/:fileId", handlers.UserUpload(services.File))
 	}
 
 	// internal endpoints

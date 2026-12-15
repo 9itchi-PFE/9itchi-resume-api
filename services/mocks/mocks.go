@@ -228,6 +228,22 @@ type FileRepo struct {
 	LatestPhotoFn        func(ctx context.Context, resumeID string) (*db.ResumeFile, error)
 	HasPhotoFn           func(ctx context.Context, resumeID string) (bool, error)
 	DeletePhotosFn       func(ctx context.Context, resumeID string) error
+	OriginalsByUserFn    func(ctx context.Context, userID string) ([]db.ResumeFileMeta, error)
+	OriginalByUserFn     func(ctx context.Context, userID, fileID string) (*db.ResumeFile, error)
+}
+
+func (m *FileRepo) OriginalsByUser(ctx context.Context, userID string) ([]db.ResumeFileMeta, error) {
+	if m.OriginalsByUserFn == nil {
+		return nil, nil
+	}
+	return m.OriginalsByUserFn(ctx, userID)
+}
+
+func (m *FileRepo) OriginalByUser(ctx context.Context, userID, fileID string) (*db.ResumeFile, error) {
+	if m.OriginalByUserFn == nil {
+		return nil, repositories.ErrNotFound
+	}
+	return m.OriginalByUserFn(ctx, userID, fileID)
 }
 
 func (m *FileRepo) LatestPhoto(ctx context.Context, resumeID string) (*db.ResumeFile, error) {

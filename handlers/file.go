@@ -42,6 +42,30 @@ func DownloadFile(svc services.FileService) gin.HandlerFunc {
 	}
 }
 
+// UserUploads: GET /admin/users/:id/uploads (admin) the files a student imported, never the blob.
+func UserUploads(svc services.FileService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.UserUploads(c.Request.Context(), c.Param("id"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
+// UserUpload: GET /admin/users/:id/uploads/:fileId (admin) one file a student imported.
+func UserUpload(svc services.FileService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		result, apiErr := svc.UserUpload(c.Request.Context(), c.Param("id"), c.Param("fileId"))
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		sendFile(c, result)
+	}
+}
+
 // DeleteFile: DELETE /resumes/:id/files/:fileId (user) delete a stored file.
 func DeleteFile(svc services.FileService) gin.HandlerFunc {
 	return func(c *gin.Context) {
