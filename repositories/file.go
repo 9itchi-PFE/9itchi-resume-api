@@ -25,6 +25,10 @@ type FileRepository interface {
 	// Original returns the file the student imported for this CV, including its blob (ErrNotFound when the CV
 	// was not started from a file).
 	Original(ctx context.Context, resumeID string) (*db.ResumeFile, error)
+	// OriginalsByUser lists the files a user imported across their CVs, newest first, without blobs.
+	OriginalsByUser(ctx context.Context, userID string) ([]db.ResumeFileMeta, error)
+	// OriginalByUser is one imported file of that user, including its blob.
+	OriginalByUser(ctx context.Context, userID, fileID string) (*db.ResumeFile, error)
 	// CountExportsByUser counts the user's downloads since a time (nil: ever); deleting a CV does not reset it.
 	CountExportsByUser(ctx context.Context, userID string, since *time.Time) (int, error)
 	// LastExportByUser returns how many downloads the user made and when the last one was (nil when none).
@@ -122,6 +126,33 @@ func (r *fileRepository) Original(ctx context.Context, resumeID string) (*db.Res
 		`SELECT `+fileMetaColumns+`, data, updated_at FROM resume_files
 		 WHERE resume_id = $1 AND kind = 'original'
 		 ORDER BY created_at DESC LIMIT 1`, resumeID)
+	if err != nil {
+		return nil, MapError(err)
+	}
+	f, err := pgx.CollectOneRow(rows, pgx.RowToAddrOfStructByName[db.ResumeFile])
+	return f, MapError(err)
+}
+
+// userOriginals limits resume_files to what one user ($1) imported.
+const userOriginals = ` FROM resume_files WHERE kind = 'original' AND resume_id IN (SELECT id FROM resumes WHERE user_id = $1)`
+
+func (r *fileRepository) OriginalsByUser(ctx context.Context, userID string) ([]db.ResumeFileMeta, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	rows, err := r.store.Conn(ctx).Query(ctx,
+		`SELECT `+fileMetaColumns+userOriginals+` ORDER BY created_at DESC, id`, userID)
+	if err != nil {
+		return nil, MapError(err)
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByName[db.ResumeFileMeta])
+	return items, MapError(err)
+}
+
+func (r *fileRepository) OriginalByUser(ctx context.Context, userID, fileID string) (*db.ResumeFile, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	rows, err := r.store.Conn(ctx).Query(ctx,
+		`SELECT `+fileMetaColumns+`, data, updated_at`+userOriginals+` AND id = $2`, userID, fileID)
 	if err != nil {
 		return nil, MapError(err)
 	}

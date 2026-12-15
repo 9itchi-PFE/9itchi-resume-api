@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"9itchi-resume-api/models"
 	"9itchi-resume-api/models/api"
@@ -19,6 +20,10 @@ type FileService interface {
 	DownloadFile(ctx context.Context, userID string, id string, fileId string) (*api.FileContent, *models.ApiError)
 	// DELETE /resumes/:id/files/:fileId: delete a stored file
 	DeleteFile(ctx context.Context, userID string, id string, fileId string) *models.ApiError
+	// GET /admin/users/:id/uploads: the files a student imported, newest first, for the team
+	UserUploads(ctx context.Context, userID string) (*api.ListFilesResponse, *models.ApiError)
+	// GET /admin/users/:id/uploads/:fileId: one of them; exports and photos are not reachable here
+	UserUpload(ctx context.Context, userID, fileID string) (*api.FileContent, *models.ApiError)
 }
 
 type fileService struct {
@@ -75,4 +80,30 @@ func (s *fileService) DeleteFile(ctx context.Context, userID string, id string, 
 		return repoError(err, "file not found")
 	}
 	return nil
+}
+
+func (s *fileService) UserUploads(ctx context.Context, userID string) (*api.ListFilesResponse, *models.ApiError) {
+	if !isUUID(userID) {
+		return nil, newError(http.StatusBadRequest, "invalid user id")
+	}
+	rows, err := s.repo.OriginalsByUser(ctx, strings.ToLower(userID))
+	if err != nil {
+		return nil, repoError(err, "file not found")
+	}
+	out := &api.ListFilesResponse{Items: make([]api.FileResponse, 0, len(rows))}
+	for i := range rows {
+		out.Items = append(out.Items, mapping.FileMetaToResponse(&rows[i]))
+	}
+	return out, nil
+}
+
+func (s *fileService) UserUpload(ctx context.Context, userID, fileID string) (*api.FileContent, *models.ApiError) {
+	if !isUUID(userID) || !isUUID(fileID) {
+		return nil, newError(http.StatusBadRequest, "invalid id")
+	}
+	f, err := s.repo.OriginalByUser(ctx, strings.ToLower(userID), fileID)
+	if err != nil {
+		return nil, repoError(err, "file not found")
+	}
+	return &api.FileContent{Filename: sanitizeFilename(f.Filename), ContentType: f.ContentType, Data: f.Data}, nil
 }
