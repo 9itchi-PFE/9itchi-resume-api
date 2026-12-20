@@ -53,6 +53,18 @@ func TestParseStatusLifecycle(t *testing.T) {
 
 	assert.Error(t, repo.SetParseStatus(ctx, r.ID, "bogus"), "CHECK constraint")
 	assert.ErrorIs(t, repo.SetParseStatus(ctx, "00000000-0000-0000-0000-0000000000ff", db.ParseFailed), ErrNotFound)
+	assert.ErrorIs(t, repo.SetParseFailed(ctx, "00000000-0000-0000-0000-0000000000ff", "extract_no_text"), ErrNotFound)
+
+	// a failed reading keeps its reason until the next reading starts
+	require.NoError(t, repo.SetParseFailed(ctx, r.ID, "extract_no_text>ai_unavailable"))
+	got, err = repo.Get(ctx, u1, r.ID)
+	require.NoError(t, err)
+	assert.Equal(t, db.ParseFailed, got.ParseStatus)
+	require.NotNil(t, got.ParseError)
+	assert.Equal(t, "extract_no_text>ai_unavailable", *got.ParseError)
+	require.NoError(t, repo.SetParseStatus(ctx, r.ID, db.ParsePending))
+	got, _ = repo.Get(ctx, u1, r.ID)
+	assert.Nil(t, got.ParseError)
 }
 
 func TestFailedUploadIsNotACV(t *testing.T) {

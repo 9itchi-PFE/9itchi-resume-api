@@ -80,6 +80,7 @@ func ResumeToResponse(r *db.Resume) api.ResumeResponse {
 		Version:     r.Version,
 		ParseStatus: r.ParseStatus,
 		Language:    r.Language,
+		ParseError:  deref(r.ParseError),
 		ParseReport: ParseReport(r.ParseReport),
 		Content:     ParseContent(r.Content),
 		CreatedAt:   r.CreatedAt,
@@ -126,6 +127,13 @@ func FileMetaToResponse(f *db.ResumeFileMeta) api.FileResponse {
 		SHA256:      f.SHA256,
 		CreatedAt:   f.CreatedAt,
 	}
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // ParseReport decodes resumes.parse_report (nil when absent or invalid).

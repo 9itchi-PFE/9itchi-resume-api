@@ -21,7 +21,8 @@ type ParsedResume struct {
 // ResumeParser turns CV text into structured content (ai-api). Implementations never log the text.
 type ResumeParser interface {
 	Parse(ctx context.Context, text string) (*ParsedResume, error)
-	// ParseImage reads a photo or scan of a CV (mediaType image/jpeg or image/png).
+	// ParseImage reads a photo or scan of a CV (mediaType image/jpeg or image/png), or a PDF whose text could not be
+	// read (application/pdf: ai-api hands it to a provider that reads documents).
 	ParseImage(ctx context.Context, mediaType string, data []byte) (*ParsedResume, error)
 }
 
@@ -103,3 +104,6 @@ type QuotaSource interface {
 
 // ErrPeerUnavailable is returned by peer clients when the peer cannot answer.
 var ErrPeerUnavailable = errors.New("peer service unavailable")
+
+// ErrNoCVContent is returned when ai-api read the file but found no CV in it (422).
+var ErrNoCVContent = errors.New("no CV content found")
