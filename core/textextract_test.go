@@ -52,12 +52,41 @@ func TestExtractTextPDFRoundTrip(t *testing.T) {
 func TestExtractTextErrors(t *testing.T) {
 	_, err := ExtractText("pdf", []byte("%PDF-1.4 garbage"))
 	assert.EqualError(t, err, "unreadable pdf")
+	assert.ErrorIs(t, err, ErrUnreadable)
 	_, err = ExtractText("docx", []byte("PK\x03\x04 not a zip"))
 	assert.EqualError(t, err, "unreadable docx")
+	assert.ErrorIs(t, err, ErrUnreadable)
 	_, err = ExtractText("docx", docxFile(t, `<w:document xmlns:w="w"><w:body><w:p/></w:body></w:document>`))
 	assert.ErrorIs(t, err, ErrNoText)
 	_, err = ExtractText("odt", nil)
 	assert.Error(t, err)
+}
+
+func TestLooksGarbled(t *testing.T) {
+	data, err := NewPDFExporter().Render(context.Background(), api.ResumeContent{
+		Contact:    api.Contact{Name: "Ines Mansour", Email: "ines@example.com", Phone: "+216 20 000 000"},
+		Experience: []api.Experience{{Company: "Agence", Title: "Stagiaire DevOps", Start: "2024", End: "2025", Description: []string{"Conçu un pipeline CI/CD", "Conteneurisé avec Docker"}}},
+		Skills:     []string{"Golang", "React", "Docker", "Kubernetes", "PostgreSQL", "Terraform"},
+	}, "classic", RenderOptions{})
+	require.NoError(t, err)
+	real, err := ExtractText("pdf", data)
+	require.NoError(t, err)
+	real += strings.Repeat("\nIngénieure en informatique, expérience en développement et en déploiement continu.", 3)
+
+	tests := map[string]struct {
+		text string
+		want bool
+	}{
+		"a real CV":                       {real, false},
+		"Arabic letters count":            {strings.Repeat("مهندسة برمجيات خبرة في تطوير الويب ", 12), false},
+		"stray control characters":        {real + "\x17\x15\x1f", false},
+		"symbols instead of letters":      {strings.Repeat("#@%&*_[]< 12 ", 40), true},
+		"too short to judge":              {"\x17\x15\x1f#@%", false},
+		"mostly digits and phone numbers": {strings.Repeat("+216 20 000 000 ", 4) + real, false},
+	}
+	for name, tc := range tests {
+		assert.Equal(t, tc.want, LooksGarbled(tc.text), name)
+	}
 }
 
 func TestExtractTextIsCapped(t *testing.T) {

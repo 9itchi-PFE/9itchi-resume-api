@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ledongthuc/pdf"
@@ -22,6 +23,36 @@ const maxDocxXML = 20 << 20
 
 // ErrNoText means the file holds no extractable text (a scanned PDF, for example).
 var ErrNoText = errors.New("no text found in file")
+
+// ErrUnreadable matches (errors.Is) the errors of a file the reader cannot open at all.
+var ErrUnreadable = errors.New("unreadable file")
+
+// unreadable keeps its own message ("unreadable pdf") and matches ErrUnreadable.
+type unreadable string
+
+func (e unreadable) Error() string        { return string(e) }
+func (e unreadable) Is(target error) bool { return target == ErrUnreadable }
+
+// ErrGarbledText means the extracted text is mostly symbols: the PDF's fonts were not decoded.
+var ErrGarbledText = errors.New("extracted text is garbled")
+
+// LooksGarbled reports text read with fonts the PDF reader could not decode (Chrome and Canva PDFs do this): too few
+// letters among the visible characters. On production CVs the readable ones hold 87-92 % letters even with dates and
+// phone numbers, the garbled ones 52-67 %, so 75 % splits them. Stray control characters are not a sign: good CVs
+// carry some. Short texts are never judged.
+func LooksGarbled(text string) bool {
+	visible, letters := 0, 0
+	for _, r := range text {
+		if unicode.IsSpace(r) {
+			continue
+		}
+		visible++
+		if unicode.IsLetter(r) {
+			letters++
+		}
+	}
+	return visible >= 200 && float64(letters)/float64(visible) < 0.75
+}
 
 // ExtractText returns the plain text of an uploaded CV ("pdf" or "docx"), cut to MaxExtractedText runes.
 func ExtractText(format string, data []byte) (text string, err error) {
@@ -108,12 +139,12 @@ func pdfPlainText(data []byte) (text string, err error) {
 	// The PDF library can panic on malformed files: turn that into an error.
 	defer func() {
 		if r := recover(); r != nil {
-			text, err = "", errors.New("unreadable pdf")
+			text, err = "", unreadable("unreadable pdf")
 		}
 	}()
 	r, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return "", errors.New("unreadable pdf")
+		return "", unreadable("unreadable pdf")
 	}
 	var sb strings.Builder
 	for i := 1; i <= r.NumPage(); i++ {
@@ -195,7 +226,7 @@ func glyphGap(prev, cur pdf.Text, run int) string {
 func docxText(data []byte) (string, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return "", errors.New("unreadable docx")
+		return "", unreadable("unreadable docx")
 	}
 	for _, f := range zr.File {
 		if f.Name != "word/document.xml" {
@@ -203,12 +234,12 @@ func docxText(data []byte) (string, error) {
 		}
 		rc, err := f.Open()
 		if err != nil {
-			return "", errors.New("unreadable docx")
+			return "", unreadable("unreadable docx")
 		}
 		defer rc.Close()
 		return docxXMLText(io.LimitReader(rc, maxDocxXML))
 	}
-	return "", errors.New("unreadable docx")
+	return "", unreadable("unreadable docx")
 }
 
 // xmlAttr is the value of an element's attribute by local name (w:val -> "val"), "" when absent.
@@ -235,7 +266,7 @@ func docxXMLText(r io.Reader) (string, error) {
 			return sb.String(), nil
 		}
 		if err != nil {
-			return "", errors.New("unreadable docx")
+			return "", unreadable("unreadable docx")
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:

@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	resumeColumns        = `id, user_id, title, content, template_id, version, parse_status, language, parse_report, created_at, updated_at`
+	resumeColumns        = `id, user_id, title, content, template_id, version, parse_status, language, parse_report, parse_error, created_at, updated_at`
 	resumeSummaryColumns = `id, title, template_id, version, created_at, updated_at`
 )
 
@@ -38,8 +38,10 @@ type ResumeRepository interface {
 	// CountByUser returns how many CVs the user has imported or created (free plan quota): a CV and its copies count
 	// once, even after the CV itself is deleted.
 	CountByUser(ctx context.Context, userID string) (int, error)
-	// SetParseStatus changes parse_status (background AI reading, no user scoping).
+	// SetParseStatus changes parse_status and clears parse_error (background AI reading, no user scoping).
 	SetParseStatus(ctx context.Context, id, status string) error
+	// SetParseFailed marks the reading failed with its reason code (resumes.parse_error, see migration 0010).
+	SetParseFailed(ctx context.Context, id, reason string) error
 	// ApplyParsed stores the AI result only while parse_status is still pending (the user has not edited since).
 	// It returns false when the result was discarded.
 	ApplyParsed(ctx context.Context, id string, content []byte, language string, report []byte) (bool, error)
@@ -218,7 +220,20 @@ func (r *resumeRepository) CountByUser(ctx context.Context, userID string) (int,
 func (r *resumeRepository) SetParseStatus(ctx context.Context, id, status string) error {
 	ctx, cancel := QueryTimeout(ctx)
 	defer cancel()
-	tag, err := r.store.Conn(ctx).Exec(ctx, `UPDATE resumes SET parse_status = $2 WHERE id = $1`, id, status)
+	tag, err := r.store.Conn(ctx).Exec(ctx, `UPDATE resumes SET parse_status = $2, parse_error = NULL WHERE id = $1`, id, status)
+	if err != nil {
+		return MapError(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *resumeRepository) SetParseFailed(ctx context.Context, id, reason string) error {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	tag, err := r.store.Conn(ctx).Exec(ctx, `UPDATE resumes SET parse_status = 'failed', parse_error = NULLIF($2, '') WHERE id = $1`, id, reason)
 	if err != nil {
 		return MapError(err)
 	}

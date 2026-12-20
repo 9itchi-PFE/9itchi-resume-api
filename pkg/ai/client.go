@@ -64,6 +64,9 @@ func (c *Client) parse(ctx context.Context, payload map[string]any) (*core.Parse
 			// Busy or failing providers: worth another try later (readUpload retries once).
 			return nil, fmt.Errorf("%w: ai parse status %d", core.ErrPeerUnavailable, resp.StatusCode)
 		}
+		if resp.StatusCode == http.StatusUnprocessableEntity {
+			return nil, fmt.Errorf("%w: ai parse: status %d", core.ErrNoCVContent, resp.StatusCode)
+		}
 		return nil, fmt.Errorf("ai parse: status %d", resp.StatusCode)
 	}
 	var out struct {

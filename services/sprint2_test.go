@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,7 +105,7 @@ func TestUploadIsReadByAI(t *testing.T) {
 	assert.Contains(t, string(applied), `"name":"Ines Mansour"`)
 	assert.Contains(t, string(applied), `"certifications":[]`)
 	assert.Equal(t, "fr", lang)
-	assert.JSONEq(t, `{"pages":0,"seconds":0,"rewritten":3,"removed":["age","full_address"]}`, string(report))
+	assert.JSONEq(t, `{"pages":0,"seconds":0,"rewritten":3,"removed":["age","full_address"],"via":"text"}`, string(report))
 }
 
 func TestUploadKeepsSectionOrderAndHidesMissingPhoto(t *testing.T) {
@@ -163,15 +164,20 @@ func TestUploadReadingFailures(t *testing.T) {
 	cases := map[string]struct {
 		parser *fakeParser
 		data   func(t *testing.T) []byte
+		reason string
 	}{
-		"no text":    {&fakeParser{}, func(t *testing.T) []byte { return cvDocx(t, "") }},
-		"ai fails":   {&fakeParser{err: errors.New("503")}, func(t *testing.T) []byte { return cvDocx(t, "cv") }},
-		"unreadable": {&fakeParser{}, func(*testing.T) []byte { return append([]byte("PK\x03\x04"), bytes.Repeat([]byte("x"), 30)...) }},
+		"no text":    {&fakeParser{}, func(t *testing.T) []byte { return cvDocx(t, "") }, "extract_no_text"},
+		"ai fails":   {&fakeParser{err: errors.New("503")}, func(t *testing.T) []byte { return cvDocx(t, "cv") }, "ai_rejected"},
+		"unreadable": {&fakeParser{}, func(*testing.T) []byte { return append([]byte("PK\x03\x04"), bytes.Repeat([]byte("x"), 30)...) }, "extract_unreadable"},
 	}
 	for name, tc := range cases {
 		f, _ := newSprint2Fixture(WithParser(tc.parser))
-		var statuses []string
+		var statuses, reasons []string
 		f.resumes.SetParseStatusFn = func(_ context.Context, _, st string) error { statuses = append(statuses, st); return nil }
+		f.resumes.SetParseFailedFn = func(_ context.Context, _, reason string) error {
+			statuses, reasons = append(statuses, db.ParseFailed), append(reasons, reason)
+			return nil
+		}
 		f.resumes.ApplyParsedFn = func(context.Context, string, []byte, string, []byte) (bool, error) {
 			t.Errorf("%s: nothing must be applied", name)
 			return false, nil
@@ -180,7 +186,99 @@ func TestUploadReadingFailures(t *testing.T) {
 		_, apiErr := f.svc.UploadResume(context.Background(), uid, "cv.docx", int64(len(data)), bytes.NewReader(data))
 		require.Nil(t, apiErr, name)
 		assert.Equal(t, []string{db.ParsePending, db.ParseFailed}, statuses, name)
+		assert.Equal(t, []string{tc.reason}, reasons, name)
+		assert.Empty(t, tc.parser.mediaType, "%s: a Word file is never read as pages", name)
 	}
+}
+
+// pdfCV renders a real PDF whose text reads fine.
+func pdfCV(t *testing.T) []byte {
+	t.Helper()
+	data, err := core.NewPDFExporter().Render(context.Background(), api.ResumeContent{
+		Contact: api.Contact{Name: "Ines Mansour", Email: "ines@example.com"}, Skills: []string{"Golang", "React"},
+	}, "classic", core.RenderOptions{})
+	require.NoError(t, err)
+	return data
+}
+
+func TestUploadPDFWithoutUsableTextIsReadAsPages(t *testing.T) {
+	garbled, err := core.NewPDFExporter().Render(context.Background(), api.ResumeContent{
+		Contact: api.Contact{Name: "Ines"}, Skills: []string{strings.Repeat("#@%&*_[]<", 60)},
+	}, "classic", core.RenderOptions{})
+	require.NoError(t, err)
+	text, err := core.ExtractText("pdf", garbled)
+	require.NoError(t, err)
+	require.True(t, core.LooksGarbled(text), "the fixture must look garbled")
+
+	for name, data := range map[string][]byte{
+		"unreadable pdf": []byte("%PDF-1.4 garbage" + strings.Repeat("x", 40)),
+		"garbled text":   garbled,
+	} {
+		t.Run(name, func(t *testing.T) {
+			parser := &fakeParser{out: &core.ParsedResume{Language: "fr", Content: api.ResumeContent{Contact: api.Contact{Name: "Ines"}}}}
+			f, _ := newSprint2Fixture(WithParser(parser))
+			var report []byte
+			f.resumes.ApplyParsedFn = func(_ context.Context, _ string, _ []byte, _ string, rep []byte) (bool, error) {
+				report = rep
+				return true, nil
+			}
+			f.resumes.SetParseFailedFn = func(_ context.Context, _, reason string) error {
+				t.Errorf("must be read as pages, failed with %s", reason)
+				return nil
+			}
+			_, apiErr := f.svc.UploadResume(context.Background(), uid, "cv.pdf", int64(len(data)), bytes.NewReader(data))
+			require.Nil(t, apiErr)
+			assert.Equal(t, 1, parser.calls, "no text reading first")
+			assert.Equal(t, "application/pdf", parser.mediaType)
+			assert.Equal(t, data, parser.image)
+			assert.Empty(t, parser.text)
+			assert.Contains(t, string(report), `"via":"pdf_pages"`)
+		})
+	}
+}
+
+func TestUploadPDFWithTextAiCannotUseFallsBackToPages(t *testing.T) {
+	noCV := fmt.Errorf("%w: ai parse: status 422", core.ErrNoCVContent)
+	data := pdfCV(t)
+	tests := []struct {
+		name       string
+		errs       []error
+		wantReason string // "" = read
+	}{
+		{"pages succeed", []error{noCV}, ""},
+		{"pages fail too", []error{noCV, noCV}, "ai_no_cv_content>ai_no_cv_content"},
+		{"pages busy", []error{noCV, fmt.Errorf("%w: ai parse status 502", core.ErrPeerUnavailable), fmt.Errorf("%w: ai parse status 502", core.ErrPeerUnavailable)}, "ai_no_cv_content>ai_unavailable"},
+	}
+	defer func(w time.Duration) { parseRetryWait = w }(parseRetryWait)
+	parseRetryWait = 0
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parser := &fakeParser{out: &core.ParsedResume{Language: "fr", Content: api.ResumeContent{Contact: api.Contact{Name: "Ines"}}}, errs: tt.errs}
+			f, _ := newSprint2Fixture(WithParser(parser))
+			var reason string
+			var applied bool
+			f.resumes.SetParseFailedFn = func(_ context.Context, _, r string) error { reason = r; return nil }
+			f.resumes.ApplyParsedFn = func(context.Context, string, []byte, string, []byte) (bool, error) { applied = true; return true, nil }
+			_, apiErr := f.svc.UploadResume(context.Background(), uid, "cv.pdf", int64(len(data)), bytes.NewReader(data))
+			require.Nil(t, apiErr)
+			assert.Contains(t, parser.text, "Ines Mansour", "the text was tried first")
+			assert.Equal(t, "application/pdf", parser.mediaType)
+			assert.Equal(t, tt.wantReason, reason)
+			assert.Equal(t, tt.wantReason == "", applied)
+		})
+	}
+}
+
+func TestUploadWordFileIsNeverReadAsPages(t *testing.T) {
+	parser := &fakeParser{}
+	f, _ := newSprint2Fixture(WithParser(parser))
+	var reason string
+	f.resumes.SetParseFailedFn = func(_ context.Context, _, r string) error { reason = r; return nil }
+	data := cvDocx(t, "")
+	_, apiErr := f.svc.UploadResume(context.Background(), uid, "cv.docx", int64(len(data)), bytes.NewReader(data))
+	require.Nil(t, apiErr)
+	assert.Equal(t, "extract_no_text", reason)
+	assert.Zero(t, parser.calls)
 }
 
 func TestUploadWithoutParserStaysNone(t *testing.T) {
@@ -407,6 +505,7 @@ func TestUploadRetriesOnceWhenAIBusy(t *testing.T) {
 			f, _ := newSprint2Fixture(WithParser(parser))
 			var statuses []string
 			f.resumes.SetParseStatusFn = func(_ context.Context, _, st string) error { statuses = append(statuses, st); return nil }
+			f.resumes.SetParseFailedFn = func(context.Context, string, string) error { statuses = append(statuses, db.ParseFailed); return nil }
 			applied := false
 			f.resumes.ApplyParsedFn = func(context.Context, string, []byte, string, []byte) (bool, error) { applied = true; return true, nil }
 			_, apiErr := f.svc.UploadResume(context.Background(), uid, "cv.docx", int64(len(data)), bytes.NewReader(data))

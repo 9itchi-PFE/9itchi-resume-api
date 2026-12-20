@@ -36,6 +36,7 @@ type ResumeRepo struct {
 	DuplicateFn      func(ctx context.Context, userID, title string, source *db.Resume) (*db.Resume, error)
 	CountByUserFn    func(ctx context.Context, userID string) (int, error)
 	SetParseStatusFn func(ctx context.Context, id, status string) error
+	SetParseFailedFn func(ctx context.Context, id, reason string) error
 	ApplyParsedFn    func(ctx context.Context, id string, content []byte, language string, report []byte) (bool, error)
 	GetVersionFn     func(ctx context.Context, resumeID, versionID string) (*db.ResumeVersion, error)
 }
@@ -80,6 +81,13 @@ func (m *ResumeRepo) SetParseStatus(ctx context.Context, id, status string) erro
 		return nil
 	}
 	return m.SetParseStatusFn(ctx, id, status)
+}
+
+func (m *ResumeRepo) SetParseFailed(ctx context.Context, id, reason string) error {
+	if m.SetParseFailedFn == nil {
+		return nil
+	}
+	return m.SetParseFailedFn(ctx, id, reason)
 }
 
 func (m *ResumeRepo) ApplyParsed(ctx context.Context, id string, content []byte, language string, report []byte) (bool, error) {

@@ -14,9 +14,11 @@ type Resume struct {
 	ParseStatus string  `db:"parse_status" json:"parse_status"`
 	Language    *string `db:"language" json:"language"`
 	// ParseReport is what the AI changed while reading the upload (jsonb, nil when never read).
-	ParseReport []byte    `db:"parse_report" json:"-"`
-	CreatedAt   time.Time `db:"created_at" json:"created_at"`
-	UpdatedAt   time.Time `db:"updated_at" json:"updated_at"`
+	ParseReport []byte `db:"parse_report" json:"-"`
+	// ParseError is why the reading failed (a code, see migration 0010); nil unless parse_status is failed.
+	ParseError *string   `db:"parse_error" json:"-"`
+	CreatedAt  time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt  time.Time `db:"updated_at" json:"updated_at"`
 }
 
 // Parse statuses of resumes.parse_status.

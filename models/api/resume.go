@@ -181,6 +181,9 @@ type ResumeResponse struct {
 	// ParseStatus is none|pending|done|failed while an uploaded CV is read; poll GET /resumes/:id until it leaves pending.
 	ParseStatus string  `json:"parse_status"`
 	Language    *string `json:"language"`
+	// ParseError is why the reading failed (a code such as extract_no_text, text_garbled, ai_unavailable); only set
+	// when ParseStatus is failed.
+	ParseError string `json:"parse_error,omitempty"`
 	// ParseReport says what the reading changed (screen 1.2c); null until an upload is read.
 	ParseReport *ParseReport `json:"parse_report"`
 	// HasPhoto is true when a photo was uploaded (GET /resumes/:id/photo).
@@ -287,6 +290,9 @@ type ParseReport struct {
 	// (age, birth_date, nationality, marital_status, full_address).
 	Rewritten int      `json:"rewritten"`
 	Removed   []string `json:"removed"`
+	// Via is how the file was read: "text" (extracted text), "image" (a photo or scan) or "pdf_pages" (a PDF whose
+	// text was unusable, read by a vision model). Empty on CVs read before it existed.
+	Via string `json:"via,omitempty"`
 }
 
 // VersionContentResponse is one saved version with its content.
