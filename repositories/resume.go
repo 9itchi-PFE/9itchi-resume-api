@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"time"
 
 	"9itchi-resume-api/models/db"
 
@@ -42,6 +43,9 @@ type ResumeRepository interface {
 	SetParseStatus(ctx context.Context, id, status string) error
 	// SetParseFailed marks the reading failed with its reason code (resumes.parse_error, see migration 0010).
 	SetParseFailed(ctx context.Context, id, reason string) error
+	// ListParseFailures returns the imports whose reading failed and that were created in [from, to), newest first
+	// (at most limit), with their stored original and how many there are in all (admin, every user).
+	ListParseFailures(ctx context.Context, from, to time.Time, limit int) ([]db.ParseFailure, int, error)
 	// ApplyParsed stores the AI result only while parse_status is still pending (the user has not edited since).
 	// It returns false when the result was discarded.
 	ApplyParsed(ctx context.Context, id string, content []byte, language string, report []byte) (bool, error)
@@ -137,6 +141,29 @@ func (r *resumeRepository) List(ctx context.Context, userID string, limit, offse
 		return nil, 0, MapError(err)
 	}
 	items, err := pgx.CollectRows(rows, pgx.RowToStructByName[db.ResumeSummary])
+	return items, total, MapError(err)
+}
+
+func (r *resumeRepository) ListParseFailures(ctx context.Context, from, to time.Time, limit int) ([]db.ParseFailure, int, error) {
+	ctx, cancel := QueryTimeout(ctx)
+	defer cancel()
+	var total int
+	if err := r.store.Conn(ctx).QueryRow(ctx,
+		`SELECT count(*) FROM resumes WHERE parse_status = 'failed' AND created_at >= $1 AND created_at < $2`, from, to).Scan(&total); err != nil {
+		return nil, 0, MapError(err)
+	}
+	rows, err := r.store.Conn(ctx).Query(ctx,
+		`SELECT r.id, r.user_id, r.created_at, r.parse_error, f.id AS file_id, f.filename
+		 FROM resumes r
+		 LEFT JOIN LATERAL (
+		   SELECT id, filename FROM resume_files WHERE resume_id = r.id AND kind = 'original' ORDER BY created_at DESC LIMIT 1
+		 ) f ON true
+		 WHERE r.parse_status = 'failed' AND r.created_at >= $1 AND r.created_at < $2
+		 ORDER BY r.created_at DESC, r.id LIMIT $3`, from, to, limit)
+	if err != nil {
+		return nil, 0, MapError(err)
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByName[db.ParseFailure])
 	return items, total, MapError(err)
 }
 

@@ -35,6 +35,7 @@ Port `8082`, health `/health`. All endpoints are implemented.
 | GET | `/admin/templates` | admin | ListAllTemplates (every template, published or not, with `resumes`: how many CVs use it) |
 | POST | `/admin/templates` | admin | CreateTemplate |
 | PUT | `/admin/templates/:id` | admin | UpdateTemplate (409 when it would withdraw the last published template) |
+| GET | `/admin/cv-failures` | admin | ParseFailures (query `from`, `to` as YYYY-MM-DD UTC, optional `limit`: the imports whose reading failed in the period, newest first, with the reason code and the file name; no CV content) |
 | GET | `/admin/users/:id/downloads` | admin | UserDownloads (for the team: how many CV downloads a student made and when the last one was, to tell whether a payment was used; nothing of which CV) |
 | GET | `/admin/users/:id/cv` | admin | UserCV (for the team: how many CVs a student has and how the one changed last does with the 24 rules; nothing of what it says) |
 | GET | `/resumes/:id/files` | user | ListFiles |

@@ -29,6 +29,17 @@ const (
 	ParseFailed  = "failed"
 )
 
+// ParseFailure is an import whose reading failed, with the original file it came from (FileID and Filename are nil
+// when no original was stored).
+type ParseFailure struct {
+	ID         string    `db:"id"`
+	UserID     string    `db:"user_id"`
+	CreatedAt  time.Time `db:"created_at"`
+	ParseError *string   `db:"parse_error"`
+	FileID     *string   `db:"file_id"`
+	Filename   *string   `db:"filename"`
+}
+
 // ResumeSummary is a resumes row without the content column (list queries).
 type ResumeSummary struct {
 	ID         string    `db:"id"`

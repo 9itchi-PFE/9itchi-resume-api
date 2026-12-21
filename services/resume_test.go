@@ -572,3 +572,45 @@ func TestWithDefaultStyle(t *testing.T) {
 	own := &api.CVStyle{BodyFont: "lato"}
 	assert.Same(t, own, withDefaultStyle(api.ResumeContent{Style: own}).Style, "a style the CV brings is kept")
 }
+
+func TestParseFailuresForTheTeam(t *testing.T) {
+	f := newFixture()
+	at := time.Date(2026, 12, 21, 18, 39, 0, 0, time.UTC)
+	reason, file, name := "ai_unavailable", "file-1", "cv.pdf"
+	var gotFrom, gotTo time.Time
+	var gotLimit int
+	f.resumes.ListParseFailuresFn = func(_ context.Context, from, to time.Time, limit int) ([]db.ParseFailure, int, error) {
+		gotFrom, gotTo, gotLimit = from, to, limit
+		return []db.ParseFailure{
+			{ID: "r1", UserID: uid, CreatedAt: at, ParseError: &reason, FileID: &file, Filename: &name},
+			{ID: "r2", UserID: uid, CreatedAt: at},
+		}, 7, nil
+	}
+	res, apiErr := f.svc.ParseFailures(context.Background(), "2026-12-15", "2026-12-21", 0)
+	require.Nil(t, apiErr)
+	assert.Equal(t, time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC), gotFrom)
+	assert.Equal(t, time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC), gotTo, "the last day is included")
+	assert.Equal(t, 20, gotLimit)
+	assert.Equal(t, 7, res.Total)
+	assert.Equal(t, []api.ParseFailureItem{
+		{ID: "r1", UserID: uid, CreatedAt: at, Reason: "ai_unavailable", FileID: "file-1", Filename: "cv.pdf"},
+		{ID: "r2", UserID: uid, CreatedAt: at},
+	}, res.Items)
+
+	_, apiErr = f.svc.ParseFailures(context.Background(), "2026-12-15", "2026-12-21", 5000)
+	require.Nil(t, apiErr)
+	assert.Equal(t, 200, gotLimit, "rows are capped")
+
+	for _, p := range [][2]string{{"", "2026-12-21"}, {"2026-12-15", "21/12"}, {"2026-12-21", "2026-12-15"}, {"2024-01-01", "2026-12-21"}} {
+		_, apiErr = f.svc.ParseFailures(context.Background(), p[0], p[1], 10)
+		require.NotNil(t, apiErr, p)
+		assert.Equal(t, http.StatusBadRequest, apiErr.Code)
+	}
+
+	f.resumes.ListParseFailuresFn = func(context.Context, time.Time, time.Time, int) ([]db.ParseFailure, int, error) {
+		return nil, 0, errors.New("db down")
+	}
+	_, apiErr = f.svc.ParseFailures(context.Background(), "2026-12-15", "2026-12-21", 10)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, http.StatusInternalServerError, apiErr.Code)
+}
