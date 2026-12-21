@@ -64,6 +64,7 @@ func initializeRoutes(r *gin.Engine, services *services.Services) {
 		adminGroup.GET("/admin/templates", handlers.ListAllTemplates(services.Template))
 		adminGroup.POST("/admin/templates", handlers.CreateTemplate(services.Template))
 		adminGroup.PUT("/admin/templates/:id", handlers.UpdateTemplate(services.Template))
+		adminGroup.GET("/admin/cv-failures", handlers.CVFailures(services.Resume))
 		adminGroup.GET("/admin/users/:id/cv", handlers.UserCV(services.Resume))
 		adminGroup.GET("/admin/users/:id/downloads", handlers.UserDownloads(services.Resume))
 		adminGroup.GET("/admin/users/:id/usage", handlers.UserUsage(services.Usage))

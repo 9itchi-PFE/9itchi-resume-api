@@ -330,6 +330,23 @@ type UserDownloadsResponse struct {
 	LastAt *time.Time `json:"last_at"`
 }
 
+// ParseFailureItem is one import whose reading failed, for the team. Reason is resume-api's parse_error code ("" when
+// none was kept, as before migration 0010); FileID is the stored original (GET /admin/users/:id/uploads/:fileId).
+type ParseFailureItem struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	CreatedAt time.Time `json:"created_at"`
+	Reason    string    `json:"reason"`
+	FileID    string    `json:"file_id,omitempty"`
+	Filename  string    `json:"filename,omitempty"`
+}
+
+// ParseFailuresResponse is GET /admin/cv-failures: the newest failures of the period, and how many there are in all.
+type ParseFailuresResponse struct {
+	Items []ParseFailureItem `json:"items"`
+	Total int                `json:"total"`
+}
+
 // UserCVResponse is where a student's CV stands, for the team: counts only, nothing of what the CV says.
 type UserCVResponse struct {
 	// ResumeID and Title are the CV the student changed last; Resumes is how many they have.

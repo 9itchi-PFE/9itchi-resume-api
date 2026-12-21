@@ -21,24 +21,25 @@ func (t Tx) WithTx(ctx context.Context, fn func(ctx context.Context) error) erro
 }
 
 type ResumeRepo struct {
-	EditableOrderFn  func(ctx context.Context, userID string) ([]string, error)
-	PinFn            func(ctx context.Context, userID, id string) error
-	CreateFn         func(ctx context.Context, userID, title string, templateID *string, content []byte) (*db.Resume, error)
-	GetFn            func(ctx context.Context, userID, id string) (*db.Resume, error)
-	GetByIDFn        func(ctx context.Context, id string) (*db.Resume, error)
-	ExistsFn         func(ctx context.Context, userID, id string) error
-	ListFn           func(ctx context.Context, userID string, limit, offset int) ([]db.ResumeSummary, int, error)
-	UpdateFn         func(ctx context.Context, userID, id string, title, templateID *string, content []byte) (*db.Resume, error)
-	DeleteFn         func(ctx context.Context, userID, id string) error
-	BumpVersionFn    func(ctx context.Context, userID, id string) (int, []byte, error)
-	InsertVersionFn  func(ctx context.Context, resumeID string, versionNo int, label string, content []byte) (*db.ResumeVersionMeta, error)
-	ListVersionsFn   func(ctx context.Context, resumeID string) ([]db.ResumeVersionMeta, error)
-	DuplicateFn      func(ctx context.Context, userID, title string, source *db.Resume) (*db.Resume, error)
-	CountByUserFn    func(ctx context.Context, userID string) (int, error)
-	SetParseStatusFn func(ctx context.Context, id, status string) error
-	SetParseFailedFn func(ctx context.Context, id, reason string) error
-	ApplyParsedFn    func(ctx context.Context, id string, content []byte, language string, report []byte) (bool, error)
-	GetVersionFn     func(ctx context.Context, resumeID, versionID string) (*db.ResumeVersion, error)
+	EditableOrderFn     func(ctx context.Context, userID string) ([]string, error)
+	PinFn               func(ctx context.Context, userID, id string) error
+	CreateFn            func(ctx context.Context, userID, title string, templateID *string, content []byte) (*db.Resume, error)
+	GetFn               func(ctx context.Context, userID, id string) (*db.Resume, error)
+	GetByIDFn           func(ctx context.Context, id string) (*db.Resume, error)
+	ExistsFn            func(ctx context.Context, userID, id string) error
+	ListFn              func(ctx context.Context, userID string, limit, offset int) ([]db.ResumeSummary, int, error)
+	UpdateFn            func(ctx context.Context, userID, id string, title, templateID *string, content []byte) (*db.Resume, error)
+	DeleteFn            func(ctx context.Context, userID, id string) error
+	BumpVersionFn       func(ctx context.Context, userID, id string) (int, []byte, error)
+	InsertVersionFn     func(ctx context.Context, resumeID string, versionNo int, label string, content []byte) (*db.ResumeVersionMeta, error)
+	ListVersionsFn      func(ctx context.Context, resumeID string) ([]db.ResumeVersionMeta, error)
+	DuplicateFn         func(ctx context.Context, userID, title string, source *db.Resume) (*db.Resume, error)
+	CountByUserFn       func(ctx context.Context, userID string) (int, error)
+	SetParseStatusFn    func(ctx context.Context, id, status string) error
+	SetParseFailedFn    func(ctx context.Context, id, reason string) error
+	ListParseFailuresFn func(ctx context.Context, from, to time.Time, limit int) ([]db.ParseFailure, int, error)
+	ApplyParsedFn       func(ctx context.Context, id string, content []byte, language string, report []byte) (bool, error)
+	GetVersionFn        func(ctx context.Context, resumeID, versionID string) (*db.ResumeVersion, error)
 }
 
 func (m *ResumeRepo) GetVersion(ctx context.Context, resumeID, versionID string) (*db.ResumeVersion, error) {
@@ -88,6 +89,13 @@ func (m *ResumeRepo) SetParseFailed(ctx context.Context, id, reason string) erro
 		return nil
 	}
 	return m.SetParseFailedFn(ctx, id, reason)
+}
+
+func (m *ResumeRepo) ListParseFailures(ctx context.Context, from, to time.Time, limit int) ([]db.ParseFailure, int, error) {
+	if m.ListParseFailuresFn == nil {
+		return nil, 0, nil
+	}
+	return m.ListParseFailuresFn(ctx, from, to, limit)
 }
 
 func (m *ResumeRepo) ApplyParsed(ctx context.Context, id string, content []byte, language string, report []byte) (bool, error) {

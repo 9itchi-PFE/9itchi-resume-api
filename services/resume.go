@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"9itchi-resume-api/core"
@@ -58,6 +59,8 @@ type ResumeService interface {
 	UserCV(ctx context.Context, id string) (*api.UserCVResponse, *models.ApiError)
 	// UserDownloads is how many CV downloads a student made and when the last one was (admin).
 	UserDownloads(ctx context.Context, id string) (*api.UserDownloadsResponse, *models.ApiError)
+	// GET /admin/cv-failures: the imports whose reading failed between two days (YYYY-MM-DD, UTC, both included), for the team
+	ParseFailures(ctx context.Context, from, to string, limit int) (*api.ParseFailuresResponse, *models.ApiError)
 	// GET /resumes/:id/versions/:versionId: one saved version with its content
 	GetVersion(ctx context.Context, userID, id, versionID string) (*api.VersionContentResponse, *models.ApiError)
 	// POST /resumes/:id/versions/:versionId/restore: put a saved version back (the replaced content is saved first)
@@ -559,6 +562,52 @@ func (s *resumeService) UserDownloads(ctx context.Context, id string) (*api.User
 		return nil, repoError(err, "not found")
 	}
 	return &api.UserDownloadsResponse{Count: n, LastAt: last}, nil
+}
+
+// Limits of GET /admin/cv-failures: the longest period (days, as statistics-api) and the rows returned.
+const (
+	maxFailuresWindow = 366
+	defaultFailures   = 20
+	maxFailures       = 200
+)
+
+// ParseFailures lists the imports whose reading failed over a period, newest first. The team sees the student's id
+// (the client reads the name from account-api), the reason code and the file name: nothing of what the CV says.
+func (s *resumeService) ParseFailures(ctx context.Context, from, to string, limit int) (*api.ParseFailuresResponse, *models.ApiError) {
+	start, err := time.Parse(time.DateOnly, from)
+	if err != nil {
+		return nil, newError(http.StatusBadRequest, "from must be a day (YYYY-MM-DD)")
+	}
+	end, err := time.Parse(time.DateOnly, to)
+	if err != nil {
+		return nil, newError(http.StatusBadRequest, "to must be a day (YYYY-MM-DD)")
+	}
+	if end.Before(start) || end.Sub(start) > maxFailuresWindow*24*time.Hour {
+		return nil, newError(http.StatusBadRequest, "invalid period")
+	}
+	if limit <= 0 {
+		limit = defaultFailures
+	}
+	limit = min(limit, maxFailures)
+	rows, total, err := s.repo.ListParseFailures(ctx, start, end.AddDate(0, 0, 1), limit)
+	if err != nil {
+		return nil, repoError(err, "not found")
+	}
+	items := make([]api.ParseFailureItem, 0, len(rows))
+	for _, r := range rows {
+		it := api.ParseFailureItem{ID: r.ID, UserID: r.UserID, CreatedAt: r.CreatedAt}
+		if r.ParseError != nil {
+			it.Reason = *r.ParseError
+		}
+		if r.FileID != nil {
+			it.FileID = *r.FileID
+		}
+		if r.Filename != nil {
+			it.Filename = *r.Filename
+		}
+		items = append(items, it)
+	}
+	return &api.ParseFailuresResponse{Items: items, Total: total}, nil
 }
 
 // checkResume runs the 24 rules on a CV as it is now, rendered exactly as it downloads (template, language, photo),

@@ -325,6 +325,19 @@ func UserDownloads(svc services.ResumeService) gin.HandlerFunc {
 	}
 }
 
+// CVFailures: GET /admin/cv-failures?from=&to=&limit= (admin) the imports whose reading failed over a period, newest first.
+func CVFailures(svc services.ResumeService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		limit, _ := strconv.Atoi(c.Query("limit"))
+		result, apiErr := svc.ParseFailures(c.Request.Context(), c.Query("from"), c.Query("to"), limit)
+		if apiErr != nil {
+			models.FormatError(c, apiErr)
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	}
+}
+
 // UserUsage: GET /admin/users/:id/usage (admin) how much of the plan a student used: CVs, downloads, AI rewrites.
 func UserUsage(svc services.UsageService) gin.HandlerFunc {
 	return func(c *gin.Context) {
